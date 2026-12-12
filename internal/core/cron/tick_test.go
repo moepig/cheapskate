@@ -16,7 +16,7 @@ func TestTicksAcrossTimezoneAndCalendarBoundaries(t *testing.T) {
 		{"spring gap", "America/New_York", "30 2 * * *", "2026-03-08T06:55:00Z", "2026-03-07T07:30:00Z", "2026-03-09T06:30:00Z"},
 		{"half-hour fallback", "Australia/Lord_Howe", "45 1 * * *", "2026-04-04T15:05:00Z", "2026-04-04T14:45:00Z", "2026-04-04T15:15:00Z"},
 		{"half-hour gap", "Australia/Lord_Howe", "15 2 * * *", "2026-10-03T15:25:00Z", "2026-10-02T15:45:00Z", "2026-10-04T15:15:00Z"},
-		{"midnight fallback", "America/Havana", "15 0 * * *", "2026-11-01T05:05:00Z", "2026-11-01T04:15:00Z", "2026-11-01T05:15:00Z"},
+		{"midnight fallback", "America/Havana", "15 0 * * *", "2025-11-02T05:05:00Z", "2025-11-02T04:15:00Z", "2025-11-02T05:15:00Z"},
 		{"midnight gap", "America/Havana", "30 0 * * *", "2026-03-08T04:55:00Z", "2026-03-07T05:30:00Z", "2026-03-09T04:30:00Z"},
 		{"date fallback", "America/Santiago", "15 23 * * *", "2026-04-05T03:05:00Z", "2026-04-05T02:15:00Z", "2026-04-05T03:15:00Z"},
 		{"skipped date", "Pacific/Apia", "0 12 * * *", "2011-12-30T09:55:00Z", "2011-12-29T22:00:00Z", "2011-12-30T22:00:00Z"},
@@ -52,6 +52,23 @@ func TestTicksAcrossTimezoneAndCalendarBoundaries(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTicksWithinMinute(t *testing.T) {
+	start := parseTime(t, "2026-01-01T12:00:00Z")
+	for _, delta := range []time.Duration{time.Nanosecond, 30 * time.Second, time.Minute - time.Nanosecond} {
+		ref := start.Add(delta)
+		for _, inclusive := range []bool{false, true} {
+			prev, err := PrevTickBefore("* * * * *", ref, inclusive)
+			if err != nil || !prev.Equal(start) {
+				t.Fatalf("prev(%v, %t) = %v, %v", ref, inclusive, prev, err)
+			}
+			next, err := NextTickAfter("* * * * *", ref, inclusive)
+			if err != nil || !next.Equal(start.Add(time.Minute)) {
+				t.Fatalf("next(%v, %t) = %v, %v", ref, inclusive, next, err)
+			}
+		}
 	}
 }
 
@@ -96,7 +113,7 @@ func TestDailyTicksAgainstAbsoluteTimeline(t *testing.T) {
 		{"America/New_York", "2026-03-08T07:00:00Z"},
 		{"Australia/Lord_Howe", "2026-04-04T15:00:00Z"},
 		{"Australia/Lord_Howe", "2026-10-03T15:30:00Z"},
-		{"America/Havana", "2026-11-01T05:00:00Z"},
+		{"America/Havana", "2025-11-02T05:00:00Z"},
 		{"America/Havana", "2026-03-08T05:00:00Z"},
 		{"America/Santiago", "2026-04-05T03:00:00Z"},
 		{"America/Santiago", "2026-09-06T04:00:00Z"},

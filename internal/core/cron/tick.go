@@ -2,6 +2,7 @@ package cron
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/adhocore/gronx"
@@ -29,6 +30,10 @@ func NextTickAfter(expr string, reference time.Time, inclusive bool) (time.Time,
 
 // 時差が一定の区間ごとに探索し、元のタイムゾーンで発火時刻を返す。
 func findTick(expr string, reference time.Time, inclusive, reverse bool) (time.Time, error) {
+	// gronx は 5 フィールドの式では分内の全秒を発火済みと判定する。発火点を毎分 0 秒に限定する。
+	if len(strings.Fields(expr)) == 5 {
+		expr = "0 " + expr
+	}
 	location := reference.Location()
 	search := gronx.NextTickAfter
 	years := 400
