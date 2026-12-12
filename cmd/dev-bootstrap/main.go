@@ -11,10 +11,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
-	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 
 	"cheapskate/internal/devtools/devseed"
 	"cheapskate/internal/state"
+	"cheapskate/internal/wire"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func main() {
 	}
 	log.Printf("state table %s ready", table)
 
-	if err := devseed.Seed(ctx, ecs.NewFromConfig(cfg), resourcegroupstaggingapi.NewFromConfig(cfg)); err != nil {
+	if err := devseed.Seed(ctx, ecs.NewFromConfig(cfg), wire.TaggingClient(cfg)); err != nil {
 		log.Fatalf("seed dummy ECS resources: %v", err)
 	}
 	log.Print("dummy ECS resources ready (cluster dev-cluster: api, worker, batch)")

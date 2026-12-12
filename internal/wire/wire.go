@@ -13,7 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
+	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/smithy-go/transport/http/protocol/awsjson"
 
 	"cheapskate/internal/app/port"
 	"cheapskate/internal/aws/compute"
@@ -22,9 +24,18 @@ import (
 	"cheapskate/internal/core/model"
 )
 
+// TaggingClient はカスタムエンドポイントで RPC v2 CBOR に未対応の実装とも通信できるようにする。
+func TaggingClient(cfg aws.Config) *resourcegroupstaggingapi.Client {
+	return resourcegroupstaggingapi.NewFromConfig(cfg, func(o *resourcegroupstaggingapi.Options) {
+		if aws.ToString(o.BaseEndpoint) != "" {
+			o.Protocol = awsjson.New11(schemas.ResourceGroupsTaggingAPI_20170126)
+		}
+	})
+}
+
 // Resource Groups Tagging API と RDS の参照 API による port.Discoverer を組み立てる。
 func Discoverer(cfg aws.Config, log *slog.Logger) port.Discoverer {
-	return &tagging.Discoverer{Client: resourcegroupstaggingapi.NewFromConfig(cfg), Rds: rds.NewFromConfig(cfg), Log: log}
+	return &tagging.Discoverer{Client: TaggingClient(cfg), Rds: rds.NewFromConfig(cfg), Log: log}
 }
 
 // reconciler が必要とする読み書き可能なターゲット一式を、model.Type* をキーにして組み立てる

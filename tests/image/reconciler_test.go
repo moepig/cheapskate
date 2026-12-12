@@ -31,6 +31,7 @@ import (
 	"cheapskate/internal/core/model"
 	"cheapskate/internal/devtools/emutest"
 	"cheapskate/internal/state"
+	"cheapskate/internal/wire"
 )
 
 func TestReconcilerImageHandlesEventPayloads(t *testing.T) {
@@ -71,7 +72,7 @@ func TestReconcilerImageChangesECSServiceAcrossInvocations(t *testing.T) {
 	ctx := context.Background()
 	ecsClient := ecs.NewFromConfig(cfg)
 	groupName := emutest.RandomName("image-group")
-	taggingClient := resourcegroupstaggingapi.NewFromConfig(cfg)
+	taggingClient := wire.TaggingClient(cfg)
 	removeStaleImageTestTags(t, ctx, taggingClient)
 	cluster, service := createImageTestECSService(t, ctx, ecsClient, taggingClient, groupName)
 	waitForImageTestResource(t, ctx, taggingClient, groupName)

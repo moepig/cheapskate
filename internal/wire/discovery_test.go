@@ -15,12 +15,19 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"cheapskate/internal/core/model"
 )
+
+func TestTaggingClientUsesSDKDefaultProtocolForAWS(t *testing.T) {
+	cfg := aws.Config{Region: "ap-northeast-1"}
+	want := resourcegroupstaggingapi.NewFromConfig(cfg).Options().Protocol
+	assert.IsType(t, want, TaggingClient(cfg).Options().Protocol)
+}
 
 // 合成ルートから実際の SDK をローカル HTTP サーバーへ接続し、JSON/XML の変換、署名、resource ID フィルタ、およびページ継続を確認する。
 // ARN から名前を解決し、NotFound はエイリアスの照会へ進む。権限エラーは探索全体のエラーとして返る必要がある。
