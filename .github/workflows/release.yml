@@ -1,42 +1,121 @@
-name: release
+name: Release
 
-# Releases on a version tag. The test workflow is a hard gate: goreleaser never runs unless every
-# job in it passed on the tagged commit, so no image reaches ghcr.io untested.
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        default: check
+        required: true
+        options: [check, weekly, patch, minor, major]
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release
+  queue: max
 
 jobs:
-  test:
-    uses: ./.github/workflows/test.yml
-
-  release:
-    needs: test
+  request:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # create the GitHub release and upload the CLI archives
-      packages: write # push the container images to ghcr.io
+    outputs:
+      mode: ${{ steps.validate.outputs.mode }}
+      tag: ${{ steps.validate.outputs.tag }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # goreleaser reads the tag history to build the changelog
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # The images are cross-built for both architectures from one runner, which the default
-      # builder cannot do.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: "~> v2"
-          args: release --clean
+      - id: validate
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ inputs.mode || 'check' }}
+          SENDER: ${{ github.event.sender.type }}
+          CREATED: ${{ github.event.created }}
+          DELETED: ${{ github.event.deleted }}
+          FORCED: ${{ github.event.forced }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$CREATED" == true && "$DELETED" == false && "$FORCED" == false ]]
+            [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]
+            echo "mode=tag" >> "$GITHUB_OUTPUT"
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            case "$MODE" in
+              check|weekly) ;;
+              patch|minor|major) [[ "$SENDER" == User && "$GITHUB_ACTOR" != *'[bot]' ]] ;;
+              *) exit 1 ;;
+            esac
+            echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          fi
+
+  plan:
+    needs: request
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/release-plan.yml
+    with:
+      mode: ${{ needs.request.outputs.mode }}
+      tag: ${{ needs.request.outputs.tag }}
+      sha: ${{ github.sha }}
+
+  publish:
+    needs: [request, plan]
+    if: needs.request.outputs.mode != 'check' && needs.plan.outputs.decision == 'candidate'
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    uses: ./.github/workflows/release-publish.yml
+    with:
+      mode: ${{ needs.request.outputs.mode }}
+      tag: ${{ needs.request.outputs.tag }}
+      sha: ${{ github.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      previous: ${{ needs.plan.outputs.previous }}
+
+  result:
+    needs: [request, plan, publish]
+    if: always() && needs.request.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record decision
+        env:
+          MODE: ${{ needs.request.outputs.mode }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PLAN_STATUS: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.decision }}
+          PUBLISH_STATUS: ${{ needs.publish.result }}
+          PUBLISHED: ${{ needs.publish.outputs.decision }}
+          REASON: ${{ needs.publish.outputs.reason || needs.plan.outputs.reason }}
+          URL: ${{ needs.publish.outputs.url }}
+        shell: bash
+        run: |
+          [[ "$PLAN_STATUS" == success && -n "$REASON" ]]
+          case "$PLAN" in
+            candidate)
+              [[ -n "$VERSION" ]]
+              if [[ "$MODE" == check ]]; then
+                [[ "$PUBLISH_STATUS" == skipped ]]
+                decision=candidate
+              else
+                [[ "$PUBLISH_STATUS" == success ]]
+                [[ "$PUBLISHED" == skipped || ( "$PUBLISHED" == published && -n "$URL" ) ]]
+                decision=$PUBLISHED
+              fi ;;
+            skipped|manual) decision=$PLAN ;;
+            *) exit 1 ;;
+          esac
+          jq -n --arg decision "$decision" '{
+            mode: env.MODE, sha: env.GITHUB_SHA, previous: env.PREVIOUS,
+            version: env.VERSION, decision: $decision, reason: env.REASON, url: env.URL
+          }' > result.json
+          jq -r '"### " + .decision, (.reason | @html), "", ("SHA: " + .sha), ("Version: " + .version)' result.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-result-${{ github.run_attempt }}
+          path: result.json
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
