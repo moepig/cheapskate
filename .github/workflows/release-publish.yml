@@ -1,0 +1,153 @@
+name: Release publish
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+      previous:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+    outputs:
+      decision:
+        value: ${{ jobs.publish.outputs.decision }}
+      reason:
+        value: ${{ jobs.publish.outputs.reason }}
+      url:
+        value: ${{ jobs.publish.outputs.url }}
+
+permissions: {}
+
+env:
+  MODE: ${{ inputs.mode }}
+  TAG: ${{ inputs.tag }}
+  SHA: ${{ inputs.sha }}
+  PREVIOUS: ${{ inputs.previous }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Set the build version in this checkout only
+        shell: bash
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$SHA" ]]
+          if ! git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            git tag "$VERSION" "$SHA"
+          fi
+          [[ "$(git rev-parse "refs/tags/$VERSION^{commit}")" == "$SHA" ]]
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        env:
+          GORELEASER_CURRENT_TAG: ${{ inputs.version }}
+        with:
+          version: '~> v2'
+          args: release --clean --skip=publish,docker,announce,before --release-notes=/dev/null --parallelism 1
+      - run: python3 -B .github/release/assets.py
+      - name: Set up Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: python3 -B .github/release/images.py build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-${{ github.run_id }}
+          path: distribution/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      packages: write
+    outputs:
+      decision: ${{ steps.publish.outputs.decision }}
+      reason: ${{ steps.publish.outputs.reason }}
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-${{ github.run_id }}
+          path: distribution/
+      - name: Set up Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release/publish.py
+
+  latest:
+    needs: publish
+    if: needs.publish.outputs.decision == 'published' && !contains(inputs.version, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - name: Set up Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Point latest at the recorded stable digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release/images.py latest
