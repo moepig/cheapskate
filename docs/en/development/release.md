@@ -1,19 +1,15 @@
 # Releases and dependency updates
 
-This document covers how a release is cut, what a release produces, and the reasoning behind the dependency-update settings.
-
-Run goreleaser in CI rather than locally. For configuration validation on every pull request and snapshot builds when the release path changes, see [GitHub Actions](github-actions.md).
+This guide covers version selection, distribution targets and dependency updates. See [GitHub Actions](github-actions.md) for external dispatches, calls within the repository and required checks.
 
 ## Cutting a release
 
-A release starts from pushing a Git tag. The whole test suite runs against the tagged commit before publication; if any test fails, no release is created for that tag.
+1. Open Release in Actions and select check on main. Review the diff since the previous stable release, the commit SHA and the decision.
+2. Choose weekly to apply the dependency update policy. To release a reviewed change with an explicit version bump, use a human account and choose patch, minor or major. Release rejects bot requests for those three modes.
+3. For a first release or an exact version, skip step 2 and push a new version tag on a tested commit in the history of main. A tag such as v1.2.0-rc.1 creates a prerelease.
+4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and compare both image digests with the release notes.
 
-```console
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-goreleaser derives the version from the Git tag. For a semver prerelease (`v0.1.0-rc.1`), the GitHub release is created as a prerelease and the images' `latest` tags do not move.
+The publish job attaches verified files to a draft and pushes versioned images before publishing the GitHub Release. Only the newest stable release advances latest. After an interrupted run, inspect the tag, draft, attachments and images before retrying the original run. Preserve existing artifacts if any digest differs.
 
 ## Release artifacts
 
@@ -23,7 +19,7 @@ A release produces the following.
 |---|---|---|
 | The `cheapskate-reconciler` image | `ghcr.io/moepig/cheapskate-reconciler` | The version, `latest` |
 | The `cheapskate-webconsole` image | `ghcr.io/moepig/cheapskate-webconsole` | The version, `latest` |
-| The `cheapskate-cli` archives | The GitHub release | — |
+| The cheapskate-cli tar.gz archives for Linux and macOS, Windows ZIP files and checksums.txt | The GitHub release | — |
 
 `latest` remains as a moving tag for trials and discovering the newest release; do not deploy it. Refer to a version tag for Lambda deployment, or to a digest where the exact same contents must be reproducible.
 
@@ -49,33 +45,8 @@ Later releases push to the existing package, so the visibility is preserved.
 
 ## Dependency updates
 
-Dependabot opens pull requests weekly according to `.github/dependabot.yml`. Updates cover Go modules, Actions, and the base images in the root and release Dockerfiles.
+[Renovate](../../../renovate.json) controls dependency pull requests. Normal Go module patch and minor updates are eligible on weekends in Japan once they are at least three days old. AWS SDK for Go v2 service modules are grouped. Updates for vulnerability alerts skip the waiting period.
 
-AWS SDK modules, Actions, and images are each grouped into the units updated together. All updates are checked by `ci.yml`, including image tests.
+Eligible external Go modules can merge automatically for patches, and for minor updates starting at 1.0.0. Only patch updates qualify for the Go SDK. Review major updates, GitHub Actions and Docker image changes manually. Enable auto-merge in repository settings and require the CI checks against the latest main branch.
 
-The Dockerfile frontend, Go builder, Lambda base image, and Lambda Web Adapter are all pinned by tag and digest and covered by Docker updates. Unlike Go dependencies, they do not appear in `go.mod`, so Dependabot updates their tags and digests together.
-
-### Days since release
-
-Dependabot proposes versions 7 days after publication. Every ecosystem is configured with `cooldown.default-days: 7`, extending the default 3-day cooldown.
-
-Patch and minor updates are merged without human review. The waiting period allows time for a malicious release to be detected or withdrawn before Dependabot proposes the update.
-
-> [!NOTE]
-> Security updates are exempt from the cooldown. An update for a known CVE is proposed regardless of how recently it was published.
-
-### Auto-merge
-
-`dependabot-auto-merge.yml` runs on each of Dependabot's pull requests and calls `gh pr merge --auto` for patch and minor updates. These two update types form an allowlist. Major updates require human review. Updates whose type cannot be determined are also excluded from auto-merge.
-
-For a grouped pull request, metadata reports the largest update type in the group. Ten patch updates with one major update therefore leave the whole group pending.
-
-`--auto` records the auto-merge setting, and GitHub performs the merge once the required checks pass. Branch protection on `main` defines those required checks.
-
-Auto-merge requires the following repository settings:
-
-- Enable Settings → General → Allow auto-merge. Disabled, `gh pr merge --auto` fails
-- Require the `ci.yml` checks in branch protection (or a ruleset) on `main`. For which check names to select, see the check names section in [GitHub Actions](github-actions.md)
-
-> [!WARNING]
-> With no required checks configured, a pull request is merged the moment `--auto` is set. Successful tests are not a merge requirement, and dependency updates reach `main` unchecked.
+For Lambda Web Adapter and base image updates, check both the root Dockerfile and the release Dockerfiles under build/. Merging a PR runs CI on main. The next Release run determines whether the distribution changed.

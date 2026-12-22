@@ -1,19 +1,15 @@
 # リリースと依存の更新
 
-本ドキュメントは、リリースの実行手順、リリースが生成する成果物、および依存更新の設定方針を記述する。
-
-goreleaser は CI で実行し、ローカルでは実行しない。pull request ごとの設定検証と、リリース経路の変更時に行うスナップショットビルドは、[GitHub Actions](github-actions.md)を参照する。
+公開する版の選び方、配布先、依存更新の条件を示す。外部からの起動とリポジトリ内での呼び出し関係、PR の必須チェックは [GitHub Actions](github-actions.md) を参照する。
 
 ## リリースの手順
 
-リリースは Git タグの push によって開始する。タグ付けされたコミットに対してテストスイート全体を実行し、いずれかが失敗した場合、そのタグにリリースは作られない。
+1. Actions の Release で main と check を選び、前回の安定版からの差分、対象 SHA、判定理由を確認する。
+2. 依存更新の条件に従って公開する場合は weekly を選ぶ。人が採番方法を決めて公開する場合は個人アカウントで patch、minor、major のいずれかを選ぶ。Bot によるこれら 3 種類の指定は拒否される。
+3. 初版や版を直接指定する場合は、手順 2 の代わりに、main の履歴上のテスト済みコミットに新しいバージョンタグを付けて push する。v1.2.0-rc.1 のようなタグはプレリリースになる。
+4. GitHub Release 本文のソース SHA とタグを照合する。CLI アーカイブを checksums.txt と照合し、両イメージのダイジェストを Release 本文と比較する。
 
-```console
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-バージョンは goreleaser が Git タグから導出する。semver のプレリリース (`v0.1.0-rc.1`) である場合、GitHub リリースはプレリリースとして作られ、イメージの `latest` タグは移動しない。
+公開ジョブは検証済みのファイルを下書きに添付し、版付きイメージを登録してから GitHub Release を公開する。最新の安定版だけが latest の更新対象になる。途中で失敗した場合はタグ、下書き、添付ファイルとイメージを調べ、既存の内容を上書きせずに元の実行を再試行する。
 
 ## リリースの成果物
 
@@ -23,7 +19,7 @@ git push origin v0.1.0
 |---|---|---|
 | `cheapskate-reconciler` イメージ | `ghcr.io/moepig/cheapskate-reconciler` | バージョン、`latest` |
 | `cheapskate-webconsole` イメージ | `ghcr.io/moepig/cheapskate-webconsole` | バージョン、`latest` |
-| `cheapskate-cli` アーカイブ | GitHub リリース | — |
+| cheapskate-cli の Linux・macOS 用 tar.gz、Windows 用 ZIP、checksums.txt | GitHub リリース | — |
 
 `latest` は試用と最新版の発見のために残す移動タグであり、デプロイには使わない。Lambda へ配置するイメージはバージョンタグ、厳密に同じ内容を再現する必要がある環境では digest で参照する。
 
@@ -49,33 +45,8 @@ GHCR への push はワークフローの `GITHUB_TOKEN` (`packages: write`) で
 
 ## 依存の更新
 
-Dependabot は `.github/dependabot.yml` に従って週次で pull request を作成する。対象は Go モジュール、Actions、ルートおよびリリース用 Dockerfile のベースイメージである。
+[Renovate の設定](../../../renovate.json) が依存更新 PR の条件を定める。通常の Go モジュールの patch と minor は公開から 3 日以上経過した日本時間の週末が対象である。AWS SDK for Go v2 のサービス別モジュールはまとめて更新する。脆弱性アラートに対応する更新にはこの待機期間を適用しない。
 
-AWS SDK のモジュール群、Actions、イメージは、それぞれ一括更新する単位でグループ化する。更新はイメージテストを含む `ci.yml` の検査を受ける。
+対象の外部 Go モジュールは patch と、現在の版が 1.0.0 以上の場合の minor が自動マージの対象になる。Go SDK の更新は patch に限る。major、GitHub Actions、Docker イメージの更新は手動でレビューする。リポジトリで自動マージを許可し、最新の main に対する必須チェックの成功をマージ条件にする。
 
-Dockerfile frontend、Go ビルダー、Lambda ベースイメージ、Lambda Web Adapter はタグと digest の両方で固定し、docker の更新対象に含める。Go の依存と異なり `go.mod` には現れないため、Dependabot がタグと digest を同時に更新する。
-
-### リリースからの経過日数
-
-Dependabot は公開から 7 日が経過したバージョンを提案する。いずれのエコシステムにも `cooldown.default-days: 7` を設定してあり、既定の 3 日の cooldown を延長している。
-
-patch と minor の更新は人によるレビューを経ずに自動マージする。公開直後の不正なリリースの発見や取り下げを待つため、更新提案までの待機期間を設ける。
-
-> [!NOTE]
-> security update は cooldown の対象外である。既知の CVE に対する更新は、公開からの日数によらず提案される。
-
-### 自動マージ
-
-`dependabot-auto-merge.yml` は Dependabot の pull request ごとに実行する。patch と minor の更新について `gh pr merge --auto` を呼ぶ。自動マージの対象はこの 2 つの更新種別の許可リストで判定する。major は自動マージの対象外とし、人が確認する。種別を判定できなかった更新も自動マージしない。
-
-グループ化された pull request では、メタデータはグループ中で最も大きい更新種別を報告する。したがって patch が 10 個あっても major が 1 つ混ざれば、グループ全体が保留される。
-
-`--auto` は自動マージの設定を記録し、GitHub が必須チェックの通過後にマージする。必須チェックは `main` のブランチ保護で設定する。
-
-自動マージには、次のリポジトリ設定が必要である。
-
-- Settings → General → Allow auto-merge を有効にする。無効である場合、`gh pr merge --auto` は失敗する
-- `main` に対するブランチ保護 (または ruleset) で `ci.yml` のチェックを必須にする。選択すべきチェック名は[GitHub Actions](github-actions.md)のチェック名を参照する
-
-> [!WARNING]
-> 必須チェックを設定しない場合、`--auto` を設定した時点で pull request はマージされる。テストの成功はマージ条件にならず、依存の更新が無検査で `main` に入る。
+Lambda Web Adapter やベースイメージの更新では、ルートの Dockerfile と build/ 配下の配布用 Dockerfile の両方を確認する。PR をマージすると main の CI が動き、次の Release で配布への影響を判定する。

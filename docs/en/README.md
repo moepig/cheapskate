@@ -64,7 +64,7 @@ For changes to code or runtime structure, use:
 | [Mocks](development/mock.md) | Test clients and generation |
 | [Reconcile implementation contracts](development/reconcile.md) | Read boundaries, isolation, reapplication, and notifications |
 | [Resource operation sequences](development/resource_sequence.md) | AWS API order and branches for reading the code |
-| [GitHub Actions](development/github-actions.md) | CI and automated update configuration |
+| [GitHub Actions](development/github-actions.md) | External release requests, CI and publication jobs |
 | [Release](development/release.md) | Release procedure and dependency updates |
 
 ## Language

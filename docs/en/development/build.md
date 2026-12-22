@@ -44,9 +44,9 @@ An allowlist in `.dockerignore` limits the build context to the Dockerfile, modu
 
 ### Lambda Web Adapter
 
-The web console image carries the Lambda Web Adapter executable as `/opt/extensions/lambda-adapter`, pinned by version tag and digest in the `Dockerfile`. It is the only runtime dependency outside go.mod, and it is updated through Dependabot's docker updates rather than with the Go modules.
+The web console image carries the Lambda Web Adapter executable as `/opt/extensions/lambda-adapter`, pinned by version tag and digest in the `Dockerfile`. Check the image reference in both the root and release Dockerfiles when updating it.
 
-For how the adapter converts invocation events into HTTP, and its relationship to the web-console application, see [Lambda runtime](../architecture/overview.md#lambda-runtime). For how a Dependabot update reaches a release, see the dependency updates section in [Releases and dependency updates](release.md).
+For how the adapter converts invocation events into HTTP, and its relationship to the web-console application, see [Lambda runtime](../architecture/overview.md#lambda-runtime). For how a Renovate update reaches a release, see the dependency updates section in [Releases and dependency updates](release.md).
 
 ## Testing the images
 

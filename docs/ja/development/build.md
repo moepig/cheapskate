@@ -44,9 +44,9 @@ Go のビルドステージは 2 つのイメージで共有する。このた�
 
 ### Lambda Web Adapter
 
-Web コンソールのイメージには、Lambda Web Adapter の実行ファイルが `/opt/extensions/lambda-adapter` として入る。バージョンタグと digest は `Dockerfile` で固定してある。これは go.mod の外にある唯一の実行時依存であり、更新は Go モジュールとは別に Dependabot の docker 更新で行う。
+Web コンソールのイメージには、Lambda Web Adapter の実行ファイルが `/opt/extensions/lambda-adapter` として入る。バージョンタグと digest は `Dockerfile` で固定してある。更新時はルートと配布用の Dockerfile の両方でイメージの参照先を確認する。
 
-アダプタが呼び出しイベントを HTTP へ変換する仕組みと、Web コンソール本体との関係は、[Lambda 実行](../architecture/overview.md#lambda-実行)を参照する。Dependabot による更新方法は、[リリースと依存の更新](release.md)の依存の更新を参照する。
+アダプタが呼び出しイベントを HTTP へ変換する仕組みと、Web コンソール本体との関係は、[Lambda 実行](../architecture/overview.md#lambda-実行)を参照する。Renovate による更新方法は、[リリースと依存の更新](release.md)の依存の更新を参照する。
 
 ## イメージのテスト
 

@@ -64,7 +64,7 @@
 | [モック](development/mock.md) | テスト用クライアントと生成方法 |
 | [Reconcile の実装契約](development/reconcile.md) | 読み込み境界、エラー分離、再適用、通知境界 |
 | [リソース操作のシーケンス](development/resource_sequence.md) | AWS API の呼び出し順とコード読解のための分岐 |
-| [GitHub Actions](development/github-actions.md) | CI と自動更新の構成 |
+| [GitHub Actions](development/github-actions.md) | 外部からのリリース起動、CI と公開処理の関係 |
 | [リリース](development/release.md) | リリース手順と依存更新 |
 
 ## 言語
