@@ -1,115 +1,64 @@
 # GitHub Actions
 
-CI、リリース、依存の更新は、いずれも `.github/` 配下の定義により GitHub Actions 上で実行される。本ドキュメントは、各ワークフローの役割、相互の呼び出し関係、および変更時に生じる影響を記述する。
+PR と main への push では CI が変更を検査する。リリース時は Release が公開の要否を判定し、公開候補に対して CI と共通のテストを実行する。
 
-## ワークフロー
+## 他リポジトリからの起動
 
-`.github/` に置く定義ファイルと、その役割を、以下にまとめる。
+外部の定期処理は、cheapskate の Actions 書き込み権限を使って [release.yml](../../../.github/workflows/release.yml) に workflow_dispatch を送る。ブランチは main で、起動時のコミットを検査する。定期実行の時刻は呼び出し元で管理する。
 
-| パス | トリガ | 役割 |
-|---|---|---|
-| `workflows/ci.yml` | `main` への push、pull request | 検査とリリース経路のスナップショット |
-| `workflows/test.yml` | `ci.yml`、`release.yml` からの呼び出し | lint、単体・結合・イメージテスト、`goreleaser check` |
-| `workflows/release.yml` | `v*` の Git タグの push | 検査後に GitHub リリースとイメージを公開 |
-| `workflows/dependabot-auto-merge.yml` | pull request | Dependabot の patch/minor 更新に自動マージを設定 |
-| `dependabot.yml` | 週次 | Go モジュール、Actions、Docker ベースイメージの更新 |
+| mode | 処理 |
+| --- | --- |
+| check | 前回の安定版と比較して候補版と理由を返す。公開用のテスト、ビルド、配布は実行しない |
+| weekly | 同じ判定で配布に影響する互換性のある依存更新があれば、次の patch をテストして公開する。公開直前に main が進んでいれば見送る |
 
-依存の更新はグループ化し、公開から 7 日の cooldown を設定する。
+呼び出し元は実行 ID で終了状態を確認し、成功した試行の成果物を取得する。初回の成果物名は release-result-1 で、再実行時は末尾が試行番号になる。保存期間は 14 日間である。result.json は mode、sha、previous、version、decision、reason、url を含む。candidate は候補、published は公開完了を表す。manual の場合は変更をレビューし、skipped の場合は reason で見送りの理由を確認する。
 
-各ジョブは ubuntu-latest 上で動作し、Go をセットアップする場合は go.mod のバージョンを使用する。
+## リポジトリ内の呼び出し関係
 
-結合テストとイメージテストは AWS の認証情報を必要としない。エミュレータと Runtime Interface Emulator は、ランナーの Docker デーモンで動作する。
-
-## 構成
-
-CI とリリースは `test.yml` を共有する。`test.yml` は `workflow_call` による呼び出しでのみ実行するため、リリース時にも pull request と同じ検査をタグ付けされたコミットに対して実行する。
-
-リリースジョブは `needs: test` を宣言する。検査が 1 つでも失敗した場合、そのタグにリリースは作られず、GHCR への push も行われない。
-
-トリガから成果物の公開までの呼び出し関係を、次の図に示す。
+外部からの起動と開発者による手動実行は Release に合流する。新規のバージョンタグを push した場合も Release が起動する。採番と公開先は [リリースと依存の更新](release.md) を参照する。
 
 ```mermaid
-flowchart LR
-    push["main への push /
-    pull request"] --> ci["ci.yml"]
-    pr["Dependabot の
-    pull request"] --> am["dependabot-auto-merge.yml"]
-    tag["v* の Git タグの push"] --> rel["release.yml"]
-
-    ci --> test["test.yml
-    (workflow_call のみ)"]
-    ci --> snap["release-snapshot
-    (リリース経路が
-    変わった場合のみ)"]
-    rel --> test
-    test -- "全ジョブ通過" --> gor["release ジョブ:
-    goreleaser が公開"]
-    am -- "patch、minor" --> auto["自動マージ
-    (必須チェックが関門)"]
+flowchart TD
+    change["PR または main への push"] --> ci["ci.yml"]
+    ci --> tests["test.yml"]
+    ci --> snapshot["release-snapshot"]
+    event["main での実行または新規タグ"] --> release["release.yml"]
+    release --> plan["release-plan.yml"]
+    plan -->|"check または公開対象なし"| result["result.json"]
+    plan -->|"check 以外で公開候補あり"| publish["release-publish.yml"]
+    publish --> tests
+    tests -->|"リリース時のみ、全検査成功後"| build["CLI とイメージのビルド"]
+    build --> ship["GitHub Release と GHCR への公開"]
+    ship --> result
 ```
 
-## リリースのスナップショット
+### CI とテスト
 
-スナップショットは全ターゲットをクロスコンパイルし、両方のイメージを組み立て、push は行わない。`goreleaser check` は設定検証だけでビルドを行わないため、スナップショットで `build/Dockerfile.*` のビルドを検証する。
+[ci.yml](../../../.github/workflows/ci.yml) は pull_request と main への push で起動する。同じ ref に対する新しい実行が始まると古い CI を中止する。[test.yml](../../../.github/workflows/test.yml) は workflow_call で呼び出す。CI と Release publish が同じ検査を使う。
 
-イメージをビルドするには、`--skip=publish` ではなく `--snapshot` を使用する必要がある。dockers_v2 はビルドと push が一体であり、publish を省略するとイメージのビルドも省略するためである。
-
-スナップショットのビルド対象は、.goreleaser.yaml、build/、ルートの Dockerfile、go.mod、go.sum のいずれかを変更する pull request に限る。main への push ではビルドを省略する。
-
-`release-snapshot` ジョブ自体は常に実行し、結果を報告する。`on.paths` で除外すると、必須チェックの結果が報告されず、pull request はマージに必要な結果を待ち続ける。このため、ジョブ内の条件分岐でビルドのステップだけを省略する。
-
-`make lint` は、pull request ごとに CLI の darwin 向けと windows 向けのクロスコンパイルを実行する。linux ではコンパイルできても CLI のリリース対象プラットフォームで失敗する変更を検出するためである。ビルドキャッシュを使用できる場合は数秒で完了する。
-
-## チェック名
-
-`ci.yml` は大半のジョブに再利用可能ワークフロー経由で到達するため、それらのチェック名は両方の階層を含む形になる。すなわち `test / lint`、`test / unit`、`test / integration`、`test / image`、`test / goreleaser` である。`release-snapshot` は `ci.yml` 自身のジョブであり、その名前のまま現れる。
-
-ブランチ保護はこれらの名前で必須チェックを選ぶ。Dependabot の自動マージが検査の成功を待つためにも、これらを必須チェックに指定する必要がある。自動マージに必要な設定は[リリースと依存の更新](release.md)の自動マージを参照する。
-
-## トークンの権限
-
-GITHUB_TOKEN の既定の権限は、各ワークフローの先頭で `permissions: contents: read` として宣言する。書き込みが必要なジョブだけ、ジョブ単位の permissions で権限を追加する。
-
-リリースジョブは `contents: write` と `packages: write`、自動マージジョブは `contents: write` と `pull-requests: write` を持つ。
-
-自動マージジョブは pull request の作成者が dependabot[bot] の場合だけ実行する。fetch-metadata と gh pr merge には GITHUB_TOKEN を渡す。
-
-## action の SHA 固定
-
-action はすべてタグではなく完全なコミット SHA で固定する。対応するバージョンは行末のコメントに残す。記述の形式は次のとおりである。
-
-```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-```
-
-タグは参照先を変更できるため、action のリポジトリの管理権限を持つ者は `v7` を別のコードへ差し替えられる。参照するワークフローは、このリポジトリの変更なしに次回実行から差し替え後のコードを実行する。コミット SHA の参照先は変更できない。
-
-SHA 固定は書き込み権限を持つジョブが実行するコードを固定する。対象には、`contents: write` と `packages: write` を持つリリースジョブと、人を介さずマージを設定する自動マージジョブが含まれる。
-
-行末のバージョンコメントは、Dependabot が更新対象を判定するために使用する。新しいバージョンが出ると、Dependabot が SHA とコメントを更新する。
-
-`uses: ./.github/workflows/test.yml` は SHA 固定の対象外である。ローカルの再利用可能ワークフローは実行中のコミットで解決されるためである。
-
-## 検知されにくい変更の影響
-
-ワークフローの変更時に確認すべき影響を、以下にまとめる。実行結果が成功であっても、必須チェックや参照先の設定が意図どおりとは限らない。
-
-| 変更 | 生じること |
+| PR の必須チェック | 内容 |
 | --- | --- |
-| action の参照を SHA からタグに戻す | 実行コードの参照先が可変になる |
-| `test.yml` のジョブ名を変える | ブランチ保護の必須チェック名と一致しなくなる |
-| `test.yml` にジョブを足す | リリースにも同じ検査時間が加わる |
-| `dependabot.yml` から `cooldown` を外す | 公開から更新提案までの待機期間が短くなる |
-| `release-snapshot` を `on.paths` で絞る | 条件外の pull request に結果が報告されなくなる |
+| test / lint | リリース処理の Python テストと make lint。CLI の macOS、Windows 向けクロスコンパイルを含む |
+| test / unit | make unit による単体テスト |
+| test / integration | AWS エミュレーターを使った結合テスト |
+| test / image | 両方の Lambda イメージをビルドして Runtime Interface Emulator で検査 |
+| test / goreleaser | GoReleaser の設定検証 |
+| release-snapshot | 配布用のビルドに影響する PR で全ターゲットと両イメージを試作 |
 
-SHA からタグに戻すと、このリポジトリを変更せずに実行コードを差し替えられる。SHA 固定の理由は action の SHA 固定を参照する。
+[テスト](test.md) は Ubuntu 上で実行する。結合テストとイメージテストはランナーの Docker を使い、実 AWS の認証情報を必要としない。ジョブ名を変更する場合は、必須チェックの設定も合わせて変更する。
 
-ジョブ名を変更した場合は、ブランチ保護の必須チェック名も対応させる必要がある。名前が一致しなければ、変更したジョブの成功はマージの条件にならない。
+### リリースのスナップショット
 
-cooldown を削除すると、公開直後のバージョンが更新対象となり、人によるレビューを経ずに自動マージされる場合がある。更新提案までの日数と自動マージの条件は、[リリースと依存の更新](release.md)を参照する。
+release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、build/、ルートの Dockerfile、go.mod、go.sum のいずれかを変更した場合だけ、GoReleaser の --snapshot でイメージまでビルドする。GHCR には送信しない。main への push や対象外の PR でもジョブは結果を報告し、ビルドのステップだけを省略する。
 
-`on.paths` で除外したチェックを必須にしている場合、pull request は報告されない結果を待ち続ける。結果を常に報告する構成は、リリースのスナップショットを参照する。
+### 判定と公開
 
-## `.github/` の外にあるファイル
+[release-plan.yml](../../../.github/workflows/release-plan.yml) は workflow_call で呼び出され、タグ、GitHub Releases、PR と配布対象の差分を調べる。[比較対象](../../../.github/release/impact.py) は reconciler、webconsole、cheapskate-cli の依存、Go ツールチェーン、配布用 Dockerfile である。
 
-リリース経路の残りは `.github/` の外にある。リポジトリルートの `.goreleaser.yaml` がリリースの生成物を定義する。`build/Dockerfile.reconciler` と `build/Dockerfile.webconsole` は公開されるイメージを組み立てる。
+[release-publish.yml](../../../.github/workflows/release-publish.yml) は公開候補があり mode が check 以外の場合に workflow_call で呼び出される。テスト後に GoReleaser でバイナリとアーカイブを作り、[イメージ作成処理](../../../.github/release/images.py) で OCI アーカイブを作る。読み取り権限でビルドした配布物を公開ジョブに渡す。
+
+## トークンの権限と Action の固定
+
+公開ジョブは GITHUB_TOKEN の contents と packages への書き込み権限を使い、[タグ、添付ファイルとイメージの照合](../../../.github/release/publish.py) を行う。公開後の latest ジョブは packages への書き込み権限を使い、最新の安定版であることとダイジェストの一致を確認してから latest を更新する。
+
+外部 Action は完全なコミット SHA で固定し、行末のコメントに対応する版を記録する。更新時は配布元で SHA とリリースの対応を確認する。ローカルのワークフローは相対パスで呼び出し、呼び出し元と同じコミットの定義を使う。

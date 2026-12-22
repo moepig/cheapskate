@@ -1,115 +1,64 @@
 # GitHub Actions
 
-CI, releases, and dependency updates all run on GitHub Actions from the definitions under `.github/`. This document covers each workflow's role, how they call one another, and what changing them brings about.
+CI checks pull requests and pushes to main. Release decides whether to publish a version and runs the same tests on a release candidate.
 
-## Workflows
+## Entry point for other repositories
 
-The definition files under `.github/` and their roles are collected below.
+An external scheduler with Actions write access to cheapskate can dispatch [release.yml](../../../.github/workflows/release.yml) using workflow_dispatch on main. Release checks the commit selected at dispatch. The caller controls the schedule.
 
-| Path | Trigger | Role |
-|---|---|---|
-| `workflows/ci.yml` | push to `main`, pull request | Tests and release snapshots |
-| `workflows/test.yml` | Called by `ci.yml` and `release.yml` | lint, unit/integration/image tests, `goreleaser check` |
-| `workflows/release.yml` | push of a `v*` Git tag | Tests, then publishes the release and images |
-| `workflows/dependabot-auto-merge.yml` | pull request | Enables auto-merge for Dependabot patch/minor updates |
-| `dependabot.yml` | weekly | Go module, Action, and Docker base-image updates |
+| Mode | Behavior |
+| --- | --- |
+| check | Compare the commit with the previous stable release and report the proposed version and reason. Skip release tests, builds and publication. |
+| weekly | Apply the same rules. Test and publish a patch for compatible updates that affect the distribution. Skip publication if main advances during the build. |
 
-Dependency updates are grouped and use a 7-day cooldown after publication.
+The caller tracks the run by ID. On success, download release-result-1 for the first attempt, replacing 1 with the attempt number on reruns. The artifact is retained for 14 days. Its result.json contains mode, sha, previous, version, decision, reason and url. A candidate is a preview. Only published confirms a release. A manual decision calls for review. For skipped, check reason.
 
-Every job runs on ubuntu-latest. Jobs that set up Go take its version from go.mod.
+## Calls within this repository
 
-Integration and image tests need no AWS credentials. Both the emulator and the Runtime Interface Emulator run on the runner's Docker daemon.
-
-## Composition
-
-CI and releases share `test.yml`, which runs only through `workflow_call`. A release therefore runs the same checks as a pull request against the tagged commit.
-
-The release job declares `needs: test`. If any check fails, no release is created for that tag and nothing is pushed to GHCR.
-
-The following diagram shows calls from triggers through to artifact publication.
+Release also accepts a manual dispatch from Actions and a push of a new version tag. See [Releases and dependency updates](release.md) for version selection and distribution targets.
 
 ```mermaid
-flowchart LR
-    push["push to main /
-    pull request"] --> ci["ci.yml"]
-    pr["pull request
-    by Dependabot"] --> am["dependabot-auto-merge.yml"]
-    tag["push of a v* Git tag"] --> rel["release.yml"]
-
-    ci --> test["test.yml
-    (workflow_call only)"]
-    ci --> snap["release-snapshot
-    (only if the release
-    path changed)"]
-    rel --> test
-    test -- "every job passed" --> gor["release job:
-    goreleaser publishes"]
-    am -- "patch, minor" --> auto["auto-merge,
-    gated by required checks"]
+flowchart TD
+    change["PR or push to main"] --> ci["ci.yml"]
+    ci --> tests["test.yml"]
+    ci --> snapshot["release-snapshot"]
+    event["Dispatch on main or new tag"] --> release["release.yml"]
+    release --> plan["release-plan.yml"]
+    plan -->|"preview or no candidate"| result["result.json"]
+    plan -->|"candidate outside check mode"| publish["release-publish.yml"]
+    publish --> tests
+    tests -->|"release runs only, after all tests pass"| build["Build CLI archives and images"]
+    build --> ship["Publish GitHub Release and GHCR images"]
+    ship --> result
 ```
 
-## The release snapshot
+### CI and tests
 
-`--snapshot` cross-compiles every target and assembles both images without pushing them. It tests builds with `build/Dockerfile.*`, which `goreleaser check` cannot verify because it only validates configuration.
+[ci.yml](../../../.github/workflows/ci.yml) runs on pull_request and pushes to main. A new run on the same ref cancels the previous CI run. Both CI and Release publish call [test.yml](../../../.github/workflows/test.yml) via workflow_call.
 
-Use `--snapshot` rather than `--skip=publish` to build the images. dockers_v2 builds and pushes in one step, so skipping publication also skips the image build.
-
-The snapshot build runs only on pull requests changing .goreleaser.yaml, build/, the root Dockerfile, go.mod, or go.sum. Pushes to main skip the build.
-
-The `release-snapshot` job always runs and reports a result. Filtering it out with `on.paths` would leave a required check without a result, preventing the pull request from merging. The job therefore skips build steps through an internal condition.
-
-`make lint` cross-compiles the CLI for darwin and windows on every pull request. This detects Go changes that compile on linux but fail on the CLI's release platforms. With a populated build cache, this takes seconds.
-
-## Check names
-
-`ci.yml` reaches most of its jobs through a reusable workflow, so those check names carry both levels: `test / lint`, `test / unit`, `test / integration`, `test / image`, and `test / goreleaser`. `release-snapshot` is a job of `ci.yml` itself and appears under that name.
-
-Branch protection selects required checks by these names. Dependabot's auto-merge waits for those checks only when they are required. For the repository settings, see the auto-merge section in [Releases and dependency updates](release.md).
-
-## Token permissions
-
-Every workflow declares default GITHUB_TOKEN permissions with `permissions: contents: read`. Jobs that need write access add permissions at job level.
-
-The release job holds `contents: write` and `packages: write`, and the auto-merge job holds `contents: write` and `pull-requests: write`.
-
-The auto-merge job runs only when the pull request author is dependabot[bot]. It passes GITHUB_TOKEN to fetch-metadata and gh pr merge.
-
-## Pinning actions by SHA
-
-Every action is pinned to a full commit SHA rather than a tag, with the corresponding version left in a trailing comment. The form is as follows.
-
-```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-```
-
-A tag is a mutable reference. Anyone with admin rights on an action's repository can repoint `v7` at different code. Workflows using that tag then execute the changed code on the next run without a change in this repository. A commit SHA cannot be repointed.
-
-SHA pinning fixes the code executed by jobs with write access. This includes the release job, which holds `contents: write` and `packages: write`, and the auto-merge job, which enables merging without human review.
-
-Dependabot uses the trailing version comment to identify updates. When a new version appears, it updates both the SHA and the comment.
-
-`uses: ./.github/workflows/test.yml` is excluded from SHA pinning because local reusable workflows resolve against the running commit.
-
-## Changes whose effects go unnoticed
-
-The following table lists effects to check when changing workflows. A successful run does not establish that required-check settings or action references still match the intended configuration.
-
-| Change | Effect |
+| Required PR check | Coverage |
 | --- | --- |
-| Change an action SHA to a tag | Executed code can change without a local change |
-| Rename a job in `test.yml` | Its name no longer matches required-check settings |
-| Add a job to `test.yml` | The same test time is added to releases |
-| Remove `cooldown` from `dependabot.yml` | The wait before proposing updates becomes shorter |
-| Filter `release-snapshot` with `on.paths` | Nonmatching pull requests receive no result |
+| test / lint | Python release tests and make lint, including CLI cross-compilation for macOS and Windows |
+| test / unit | Unit tests via make unit |
+| test / integration | Integration tests against an AWS emulator |
+| test / image | Both Lambda images built and exercised through the Runtime Interface Emulator |
+| test / goreleaser | GoReleaser configuration validation |
+| release-snapshot | Trial build of all targets and both images for PRs affecting the release build |
 
-Changing a SHA to a tag allows different code to run without a change in this repository. For the reason for pinning, see Pinning actions by SHA.
+The [tests](test.md) run on Ubuntu. The integration and image tests use the runner's Docker daemon without AWS credentials. When renaming jobs, update the required check names in branch protection as well.
 
-Renaming a job also requires updating the required-check settings in branch protection. Without a matching name, successful completion of the renamed job is no longer a merge requirement.
+### The release snapshot
 
-Removing cooldown makes newly published versions eligible for updates that can be auto-merged without human review. For the waiting period and auto-merge conditions, see [Releases and dependency updates](release.md).
+The release-snapshot job belongs to ci.yml. It builds all targets and both images with GoReleaser's --snapshot flag only for PRs changing .goreleaser.yaml, build/, the root Dockerfile, go.mod or go.sum. It does not push images. The job still reports a result on pushes to main and other PRs by skipping just the build steps.
 
-If a check filtered out by `on.paths` is required, the pull request waits for a result that is never reported. For the job structure that always reports a result, see The release snapshot.
+### Planning and publishing
 
-## Files outside `.github/`
+Release calls [release-plan.yml](../../../.github/workflows/release-plan.yml) via workflow_call to inspect tags, GitHub Releases, PRs and distribution changes. The [comparison](../../../.github/release/impact.py) covers dependencies of reconciler, webconsole and cheapskate-cli, the Go toolchain and the release Dockerfiles.
 
-The rest of the release path lives outside `.github/`. The `.goreleaser.yaml` at the repository root defines what a release produces, and `build/Dockerfile.reconciler` and `build/Dockerfile.webconsole` assemble the published images.
+For candidates outside check mode, Release calls [release-publish.yml](../../../.github/workflows/release-publish.yml) via workflow_call. After tests pass, GoReleaser produces binaries and archives. The [image builder](../../../.github/release/images.py) creates OCI archives. These build steps use read-only repository access and transfer the verified distribution to the publish job.
+
+## Token permissions and action pins
+
+The publish job uses the repository's GITHUB_TOKEN with contents and packages write access. The [publisher](../../../.github/release/publish.py) checks the tag, attachments and images. After publication the latest job uses packages write access to move latest only after verifying the newest stable version and its digests.
+
+External actions use full commit SHAs with version comments. Verify that the upstream release matches the SHA when updating a pin. Local workflows use relative paths and run from the same commit as their caller.
