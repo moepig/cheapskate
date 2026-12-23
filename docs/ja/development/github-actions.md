@@ -23,10 +23,9 @@ flowchart TD
     ci --> tests["test.yml"]
     ci --> snapshot["release-snapshot"]
     event["main での実行または新規タグ"] --> release["release.yml"]
-    release --> plan["release-plan.yml"]
+    release --> plan["plan.yml"]
     plan -->|"check または公開対象なし"| result["result.json"]
-    plan -->|"check 以外で公開候補あり"| publish["release-publish.yml"]
-    publish --> tests
+    plan -->|"check 以外で公開候補あり"| tests
     tests -->|"リリース時のみ、全検査成功後"| build["CLI とイメージのビルド"]
     build --> ship["GitHub Release と GHCR への公開"]
     ship --> result
@@ -34,11 +33,11 @@ flowchart TD
 
 ### CI とテスト
 
-[ci.yml](../../../.github/workflows/ci.yml) は pull_request と main への push で起動する。同じ ref に対する新しい実行が始まると古い CI を中止する。[test.yml](../../../.github/workflows/test.yml) は workflow_call で呼び出す。CI と Release publish が同じ検査を使う。
+[ci.yml](../../../.github/workflows/ci.yml) は pull_request と main への push で起動する。同じ ref に対する新しい実行が始まると古い CI を中止する。[test.yml](../../../.github/workflows/test.yml) は workflow_call で呼び出す。CI と Release が同じ検査を使う。
 
 | PR の必須チェック | 内容 |
 | --- | --- |
-| test / lint | リリース処理の Python テストと make lint。CLI の macOS、Windows 向けクロスコンパイルを含む |
+| test / lint | make lint。CLI の macOS、Windows 向けクロスコンパイルを含む |
 | test / unit | make unit による単体テスト |
 | test / integration | AWS エミュレーターを使った結合テスト |
 | test / image | 両方の Lambda イメージをビルドして Runtime Interface Emulator で検査 |
@@ -53,12 +52,12 @@ release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、bu
 
 ### 判定と公開
 
-[release-plan.yml](../../../.github/workflows/release-plan.yml) は workflow_call で呼び出され、タグ、GitHub Releases、PR と配布対象の差分を調べる。[比較対象](../../../.github/release/impact.py) は reconciler、webconsole、cheapskate-cli の依存、Go ツールチェーン、配布用 Dockerfile である。
+moepig/release-workflows の [plan.yml](https://github.com/moepig/release-workflows/blob/main/.github/workflows/plan.yml) は workflow_call で呼び出され、タグ、GitHub Releases、PR と配布対象の差分を調べる。[比較対象](https://github.com/moepig/release-workflows/blob/main/impact.py) は reconciler、webconsole、cheapskate-cli の依存、Go ツールチェーン、配布用 Dockerfile である。
 
-[release-publish.yml](../../../.github/workflows/release-publish.yml) は公開候補があり mode が check 以外の場合に workflow_call で呼び出される。テスト後に GoReleaser でバイナリとアーカイブを作り、[イメージ作成処理](../../../.github/release/images.py) で OCI アーカイブを作る。読み取り権限でビルドした配布物を公開ジョブに渡す。
+[publish.yml](https://github.com/moepig/release-workflows/blob/main/.github/workflows/publish.yml) は公開候補があり mode が check 以外の場合に、ローカルのテスト成功後に呼び出される。GoReleaser でバイナリとアーカイブを作り、[イメージ作成処理](https://github.com/moepig/release-workflows/blob/main/images.py) で OCI アーカイブを作る。読み取り権限でビルドした配布物を公開ジョブに渡す。
 
 ## トークンの権限と Action の固定
 
-公開ジョブは GITHUB_TOKEN の contents と packages への書き込み権限を使い、[タグ、添付ファイルとイメージの照合](../../../.github/release/publish.py) を行う。公開後の latest ジョブは packages への書き込み権限を使い、最新の安定版であることとダイジェストの一致を確認してから latest を更新する。
+公開ジョブは GITHUB_TOKEN の contents と packages への書き込み権限を使い、[タグ、添付ファイルとイメージの照合](https://github.com/moepig/release-workflows/blob/main/publish.py) を行う。同じ公開ジョブで、最新の安定版であることとダイジェストの一致を確認してから latest を更新する。
 
 外部 Action は完全なコミット SHA で固定し、行末のコメントに対応する版を記録する。更新時は配布元で SHA とリリースの対応を確認する。ローカルのワークフローは相対パスで呼び出し、呼び出し元と同じコミットの定義を使う。

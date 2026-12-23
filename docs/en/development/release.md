@@ -9,7 +9,7 @@ This guide covers version selection, distribution targets and dependency updates
 3. For a first release or an exact version, skip step 2 and push a new version tag on a tested commit in the history of main. A tag such as v1.2.0-rc.1 creates a prerelease.
 4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and compare both image digests with the release notes.
 
-The publish job attaches verified files to a draft and pushes versioned images before publishing the GitHub Release. Only the newest stable release advances latest. After an interrupted run, inspect the tag, draft, attachments and images before retrying the original run. Preserve existing artifacts if any digest differs.
+The publish job attaches verified files to a draft and pushes versioned images before publishing the GitHub Release. Only the newest stable release advances latest. After an interrupted publication, inspect the tag, draft, attachments and images. Complete missing steps manually using the verified artifacts from the original run. Stop if any digest differs.
 
 ## Release artifacts
 

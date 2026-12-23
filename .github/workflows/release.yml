@@ -18,104 +18,32 @@ concurrency:
   queue: max
 
 jobs:
-  request:
-    runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.validate.outputs.mode }}
-      tag: ${{ steps.validate.outputs.tag }}
-    steps:
-      - id: validate
-        env:
-          MODE: ${{ inputs.mode || 'check' }}
-          SENDER: ${{ github.event.sender.type }}
-          CREATED: ${{ github.event.created }}
-          DELETED: ${{ github.event.deleted }}
-          FORCED: ${{ github.event.forced }}
-        shell: bash
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$CREATED" == true && "$DELETED" == false && "$FORCED" == false ]]
-            [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]
-            echo "mode=tag" >> "$GITHUB_OUTPUT"
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          else
-            [[ "$GITHUB_REF" == refs/heads/main ]]
-            case "$MODE" in
-              check|weekly) ;;
-              patch|minor|major) [[ "$SENDER" == User && "$GITHUB_ACTOR" != *'[bot]' ]] ;;
-              *) exit 1 ;;
-            esac
-            echo "mode=$MODE" >> "$GITHUB_OUTPUT"
-          fi
-
   plan:
-    needs: request
     permissions:
       contents: read
       pull-requests: read
-    uses: ./.github/workflows/release-plan.yml
+    uses: moepig/release-workflows/.github/workflows/plan.yml@db481f56158bb0ed3cf11417110d94eb810efd26
     with:
-      mode: ${{ needs.request.outputs.mode }}
-      tag: ${{ needs.request.outputs.tag }}
-      sha: ${{ github.sha }}
+      kind: goreleaser
+      containers: true
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
 
   publish:
-    needs: [request, plan]
-    if: needs.request.outputs.mode != 'check' && needs.plan.outputs.decision == 'candidate'
+    needs: [plan, test]
+    if: needs.plan.outputs.publish == 'true' && needs.test.result == 'success'
     permissions:
       contents: write
       packages: write
       pull-requests: read
-    uses: ./.github/workflows/release-publish.yml
+    uses: moepig/release-workflows/.github/workflows/publish.yml@db481f56158bb0ed3cf11417110d94eb810efd26
     with:
-      mode: ${{ needs.request.outputs.mode }}
-      tag: ${{ needs.request.outputs.tag }}
-      sha: ${{ github.sha }}
-      version: ${{ needs.plan.outputs.version }}
+      kind: goreleaser
+      containers: true
       previous: ${{ needs.plan.outputs.previous }}
-
-  result:
-    needs: [request, plan, publish]
-    if: always() && needs.request.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Record decision
-        env:
-          MODE: ${{ needs.request.outputs.mode }}
-          PREVIOUS: ${{ needs.plan.outputs.previous }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          PLAN_STATUS: ${{ needs.plan.result }}
-          PLAN: ${{ needs.plan.outputs.decision }}
-          PUBLISH_STATUS: ${{ needs.publish.result }}
-          PUBLISHED: ${{ needs.publish.outputs.decision }}
-          REASON: ${{ needs.publish.outputs.reason || needs.plan.outputs.reason }}
-          URL: ${{ needs.publish.outputs.url }}
-        shell: bash
-        run: |
-          [[ "$PLAN_STATUS" == success && -n "$REASON" ]]
-          case "$PLAN" in
-            candidate)
-              [[ -n "$VERSION" ]]
-              if [[ "$MODE" == check ]]; then
-                [[ "$PUBLISH_STATUS" == skipped ]]
-                decision=candidate
-              else
-                [[ "$PUBLISH_STATUS" == success ]]
-                [[ "$PUBLISHED" == skipped || ( "$PUBLISHED" == published && -n "$URL" ) ]]
-                decision=$PUBLISHED
-              fi ;;
-            skipped|manual) decision=$PLAN ;;
-            *) exit 1 ;;
-          esac
-          jq -n --arg decision "$decision" '{
-            mode: env.MODE, sha: env.GITHUB_SHA, previous: env.PREVIOUS,
-            version: env.VERSION, decision: $decision, reason: env.REASON, url: env.URL
-          }' > result.json
-          jq -r '"### " + .decision, (.reason | @html), "", ("SHA: " + .sha), ("Version: " + .version)' result.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-result-${{ github.run_attempt }}
-          path: result.json
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
+      version: ${{ needs.plan.outputs.version }}
