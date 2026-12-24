@@ -5,12 +5,10 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-import assets
-from plan import commit, history, require, run, stable
+from plan import history, require, run
 
 IMAGES = [('reconciler', 'build/Dockerfile.reconciler', 'cheapskate-reconciler'), ('webconsole', 'build/Dockerfile.webconsole', 'cheapskate-webconsole')]
 ARCHES = ("amd64", "arm64")
@@ -19,7 +17,6 @@ ARCHES = ("amd64", "arm64")
 def build(version, sha):
     metadata = json.loads(Path("dist/metadata.json").read_text())
     require(metadata["tag"] == version and metadata["commit"] == sha, "GoReleaser metadata mismatch")
-    assets.verify(Path("dist"), version)
     artifacts = json.loads(Path("dist/artifacts.json").read_text())
     for component, dockerfile, image in IMAGES:
         with tempfile.TemporaryDirectory() as ctx:
@@ -70,32 +67,32 @@ def notes(images, version):
                    for image, (_, value) in images.items())
 
 
+def require_unpublished(images, version):
+    for image in images:
+        tags = json.loads(run("skopeo", "list-tags", "docker://" + image))["Tags"]
+        require(version[1:] not in tags, "Versioned image already exists: " + image)
+
+
 def push(images, version):
+    require_unpublished(images, version)
     for image, (source, expected) in images.items():
-        remote = "docker://" + image
-        ref = remote + ":" + version[1:]
-        if version[1:] not in json.loads(run("skopeo", "list-tags", remote))["Tags"]:
-            run("skopeo", "copy", "--all", "--preserve-digests", source, ref)
+        ref = "docker://" + image + ":" + version[1:]
+        run("skopeo", "copy", "--all", "--preserve-digests", source, ref)
         require(digest(ref) == expected, "Versioned image digest mismatch: " + image)
 
 
-def latest(version, sha):
-    releases, newest, _, _ = history()
-    if not stable(version) or version != newest:
+def latest(images, version):
+    releases, newest = history()
+    if version != newest:
         return
-    require(commit("refs/tags/" + version) == sha, "Stable tag moved")
-    body = releases[version]["body"]
-    for _, _, name in IMAGES:
-        remote = "ghcr.io/" + os.environ["GITHUB_REPOSITORY_OWNER"].lower() + "/" + name
-        ref = "docker://" + remote
-        expected = digest(ref + ":" + version[1:])
-        require(f"{remote}:{version[1:]} (linux/amd64, linux/arm64) {expected}" in body.splitlines(),
-                "Versioned image does not match release notes")
-        if "latest" in json.loads(run("skopeo", "list-tags", ref))["Tags"] and digest(ref + ":latest") == expected:
-            continue
+    require(notes(images, version) in releases[version]["body"].replace("\r\n", "\n"),
+            "Published digests do not match the build")
+    for image, (_, expected) in images.items():
+        ref = "docker://" + image
+        require(digest(ref + ":" + version[1:]) == expected, "Versioned image changed")
         run("skopeo", "copy", "--all", "--preserve-digests", ref + "@" + expected, ref + ":latest")
         require(digest(ref + ":latest") == expected, "Failed to update latest")
 
 
 if __name__ == "__main__":
-    {"build": build, "latest": latest}[sys.argv[1]](os.environ["VERSION"], os.environ["SHA"])
+    build(os.environ["VERSION"], os.environ["GITHUB_SHA"])
