@@ -9,6 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import assets
 from plan import commit, history, require, run, stable
 
 IMAGES = [('reconciler', 'build/Dockerfile.reconciler', 'cheapskate-reconciler'), ('webconsole', 'build/Dockerfile.webconsole', 'cheapskate-webconsole')]
@@ -18,6 +19,7 @@ ARCHES = ("amd64", "arm64")
 def build(version, sha):
     metadata = json.loads(Path("dist/metadata.json").read_text())
     require(metadata["tag"] == version and metadata["commit"] == sha, "GoReleaser metadata mismatch")
+    assets.verify(Path("dist"), version)
     artifacts = json.loads(Path("dist/artifacts.json").read_text())
     for component, dockerfile, image in IMAGES:
         with tempfile.TemporaryDirectory() as ctx:
@@ -35,7 +37,7 @@ def build(version, sha):
                 "--label", "org.opencontainers.image.version=" + version[1:],
                 "--label", "org.opencontainers.image.source=https://github.com/" + os.environ["GITHUB_REPOSITORY"],
                 "--label", "org.opencontainers.image.title=" + image,
-                "--output", f"type=oci,dest=distribution/{component}.tar,rewrite-timestamp=true", ctx
+                "--output", f"type=oci,dest=dist/{component}.tar,rewrite-timestamp=true", ctx
             ], check=True)
     print(verified(version, sha))
 
@@ -51,7 +53,7 @@ def digest(ref):
 def verified(version, sha):
     images = {}
     for component, _, name in IMAGES:
-        source = "oci-archive:distribution/" + component + ".tar"
+        source = "oci-archive:dist/" + component + ".tar"
         for arch in ARCHES:
             config = json.loads(run("skopeo", "--override-arch", arch, "inspect", "--config", source))
             labels = config["config"]["Labels"]

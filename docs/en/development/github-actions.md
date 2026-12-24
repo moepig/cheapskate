@@ -23,7 +23,7 @@ flowchart TD
     ci --> tests["test.yml"]
     ci --> snapshot["release-snapshot"]
     event["Dispatch on main or new tag"] --> release["release.yml"]
-    release --> plan["release-plan.yml"]
+    release --> plan["Plan the release"]
     plan -->|"preview or no candidate"| result["result.json"]
     plan -->|"candidate outside check mode"| publish["release-publish.yml"]
     publish --> tests
@@ -53,7 +53,7 @@ The release-snapshot job belongs to ci.yml. It builds all targets and both image
 
 ### Planning and publishing
 
-Release calls [release-plan.yml](../../../.github/workflows/release-plan.yml) via workflow_call to inspect tags, GitHub Releases, PRs and distribution changes. The [comparison](../../../.github/release/impact.py) covers dependencies of reconciler, webconsole and cheapskate-cli, the Go toolchain and the release Dockerfiles.
+The plan job in [release.yml](../../../.github/workflows/release.yml) validates the request and inspects tags, GitHub Releases, PRs and distribution changes. The [comparison](../../../.github/release/impact.py) covers dependencies of reconciler, webconsole and cheapskate-cli, the Go toolchain and the release Dockerfiles.
 
 For candidates outside check mode, Release calls [release-publish.yml](../../../.github/workflows/release-publish.yml) via workflow_call. After tests pass, GoReleaser produces binaries and archives. The [image builder](../../../.github/release/images.py) creates OCI archives. These build steps use read-only repository access and transfer the verified distribution to the publish job.
 

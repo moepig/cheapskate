@@ -51,8 +51,7 @@ def publish(mode, tag, sha, version, previous):
         return output(decision="skipped", reason="main advanced during the build", url="")
 
     notes = "Source commit: " + sha
-    hashes = {}
-    hashes = assets.verify(Path("distribution"), version)
+    hashes = assets.verify(Path("dist"), version)
     builds = images.verified(version, sha)
     notes += images.notes(builds, version)
     if version not in tags:
@@ -67,7 +66,7 @@ def publish(mode, tag, sha, version, previous):
     missing = verify_uploads(release, hashes)
     path = "releases/" + str(release["id"])
     if missing:
-        run("gh", "release", "upload", version, *(str(Path("distribution") / f) for f in sorted(missing)))
+        run("gh", "release", "upload", version, *(str(Path("dist") / f) for f in sorted(missing)))
     images.push(builds, version)
     current = api(path)
     require(current["draft"] and current["tag_name"] == version and

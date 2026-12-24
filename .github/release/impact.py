@@ -30,9 +30,7 @@ def compatible(old, new, sdk=False):
                 (a[1] == b[1] or (a[0] > 0 and not sdk)))
 
 
-def selected(root, declared):
-    if not TARGETS:
-        return declared
+def selected(root):
     modules = {}
     for command, systems, tags in TARGETS:
         for system in systems:
@@ -60,11 +58,10 @@ def snapshot(sha):
         manifest = json.loads(subprocess.check_output(
             ["go", "mod", "edit", "-json"], cwd=root, env=dict(os.environ, GOWORK="off")))
         deps = manifest.pop("Require") or []
-        declared = {d["Path"]: d["Version"] for d in deps}
         manifest["direct"] = sorted(d["Path"] for d in deps if not d.get("Indirect"))
         sdk = (manifest.pop("Go"), manifest.pop("Toolchain", "").removeprefix("go"))
         images = [(root / file).read_text() for file in DOCKERFILES]
-        return manifest, sdk, selected(root, declared), images
+        return manifest, sdk, selected(root), images
 
 
 def compare(base, sha, files):

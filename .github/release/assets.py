@@ -1,12 +1,8 @@
 """Check the complete asset set before creating a tag and again after transfer."""
 
 import hashlib
-import json
-import os
-import shutil
 import tarfile
 import zipfile
-from pathlib import Path
 
 BINARY = "cheapskate-cli"
 
@@ -46,16 +42,3 @@ def verify(directory, version):
         raise ValueError("Missing release assets")
     hashes[manifest.name] = sha256(manifest)
     return hashes
-
-
-if __name__ == "__main__":
-    output = Path("distribution")
-    output.mkdir()
-    version = os.environ["VERSION"]
-    metadata = json.loads(Path("dist/metadata.json").read_text())
-    if metadata["tag"] != version or metadata["commit"] != os.environ["SHA"]:
-        raise ValueError("Unexpected build revision or version")
-    for artifact in json.loads(Path("dist/artifacts.json").read_text()):
-        if artifact["name"] in expected(version[1:]) | {"checksums.txt"}:
-            shutil.copyfile(artifact["path"], output / artifact["name"])
-    verify(output, version)

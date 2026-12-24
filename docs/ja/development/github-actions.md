@@ -23,7 +23,7 @@ flowchart TD
     ci --> tests["test.yml"]
     ci --> snapshot["release-snapshot"]
     event["main での実行または新規タグ"] --> release["release.yml"]
-    release --> plan["release-plan.yml"]
+    release --> plan["公開の判定と採番"]
     plan -->|"check または公開対象なし"| result["result.json"]
     plan -->|"check 以外で公開候補あり"| publish["release-publish.yml"]
     publish --> tests
@@ -53,7 +53,7 @@ release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、bu
 
 ### 判定と公開
 
-[release-plan.yml](../../../.github/workflows/release-plan.yml) は workflow_call で呼び出され、タグ、GitHub Releases、PR と配布対象の差分を調べる。[比較対象](../../../.github/release/impact.py) は reconciler、webconsole、cheapskate-cli の依存、Go ツールチェーン、配布用 Dockerfile である。
+[release.yml](../../../.github/workflows/release.yml) の plan ジョブは起動条件を検証し、タグ、GitHub Releases、PR と配布対象の差分を調べる。[比較対象](../../../.github/release/impact.py) は reconciler、webconsole、cheapskate-cli の依存、Go ツールチェーン、配布用 Dockerfile である。
 
 [release-publish.yml](../../../.github/workflows/release-publish.yml) は公開候補があり mode が check 以外の場合に workflow_call で呼び出される。テスト後に GoReleaser でバイナリとアーカイブを作り、[イメージ作成処理](../../../.github/release/images.py) で OCI アーカイブを作る。読み取り権限でビルドした配布物を公開ジョブに渡す。
 

@@ -17,16 +17,26 @@ concurrency:
   group: release
   queue: max
 
+env:
+  MODE: ${{ github.event_name == 'push' && 'tag' || inputs.mode || 'check' }}
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
 jobs:
-  request:
+  plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      mode: ${{ steps.validate.outputs.mode }}
-      tag: ${{ steps.validate.outputs.tag }}
+      mode: ${{ env.MODE }}
+      tag: ${{ env.TAG }}
+      previous: ${{ steps.plan.outputs.previous }}
+      version: ${{ steps.plan.outputs.version }}
+      decision: ${{ steps.plan.outputs.decision }}
+      reason: ${{ steps.plan.outputs.reason }}
     steps:
-      - id: validate
+      - name: Validate release request
         env:
-          MODE: ${{ inputs.mode || 'check' }}
           SENDER: ${{ github.event.sender.type }}
           CREATED: ${{ github.event.created }}
           DELETED: ${{ github.event.deleted }}
@@ -36,8 +46,6 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             [[ "$CREATED" == true && "$DELETED" == false && "$FORCED" == false ]]
             [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]
-            echo "mode=tag" >> "$GITHUB_OUTPUT"
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             [[ "$GITHUB_REF" == refs/heads/main ]]
             case "$MODE" in
@@ -45,46 +53,46 @@ jobs:
               patch|minor|major) [[ "$SENDER" == User && "$GITHUB_ACTOR" != *'[bot]' ]] ;;
               *) exit 1 ;;
             esac
-            echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           fi
-
-  plan:
-    needs: request
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/release-plan.yml
-    with:
-      mode: ${{ needs.request.outputs.mode }}
-      tag: ${{ needs.request.outputs.tag }}
-      sha: ${{ github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version-file: go.mod
+      - id: plan
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release/plan.py
 
   publish:
-    needs: [request, plan]
-    if: needs.request.outputs.mode != 'check' && needs.plan.outputs.decision == 'candidate'
+    needs: plan
+    if: needs.plan.outputs.mode != 'check' && needs.plan.outputs.decision == 'candidate'
     permissions:
       contents: write
       packages: write
       pull-requests: read
     uses: ./.github/workflows/release-publish.yml
     with:
-      mode: ${{ needs.request.outputs.mode }}
-      tag: ${{ needs.request.outputs.tag }}
+      mode: ${{ needs.plan.outputs.mode }}
+      tag: ${{ needs.plan.outputs.tag }}
       sha: ${{ github.sha }}
       version: ${{ needs.plan.outputs.version }}
       previous: ${{ needs.plan.outputs.previous }}
 
   result:
-    needs: [request, plan, publish]
-    if: always() && needs.request.result == 'success'
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - name: Record decision
         env:
-          MODE: ${{ needs.request.outputs.mode }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           VERSION: ${{ needs.plan.outputs.version }}
-          PLAN_STATUS: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.decision }}
           PUBLISH_STATUS: ${{ needs.publish.result }}
           PUBLISHED: ${{ needs.publish.outputs.decision }}
@@ -92,7 +100,7 @@ jobs:
           URL: ${{ needs.publish.outputs.url }}
         shell: bash
         run: |
-          [[ "$PLAN_STATUS" == success && -n "$REASON" ]]
+          [[ -n "$REASON" ]]
           case "$PLAN" in
             candidate)
               [[ -n "$VERSION" ]]
