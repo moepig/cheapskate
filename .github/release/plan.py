@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import impact
@@ -135,5 +136,18 @@ def plan(mode, tag, sha):
     return result(*impact.compare(base, sha, files))
 
 
+def verify(mode, tag, sha, previous, version):
+    require(mode != "check" and version, "Invalid publication request")
+    require(target(mode, tag, sha) == (previous, version), "Release history changed during testing")
+    if mode == "weekly" and commit("origin/main") != sha:
+        return dict(version="")
+    latest = stable(version) and (not previous or stable(version) > stable(previous))
+    return dict(version=version, latest="true" if latest else "false")
+
+
 if __name__ == "__main__":
-    output(**plan(os.environ["MODE"], os.environ["TAG"], os.environ["GITHUB_SHA"]))
+    request = os.environ["MODE"], os.environ["TAG"], os.environ["GITHUB_SHA"]
+    if sys.argv[1:] == ["--verify"]:
+        output(**verify(*request, os.environ["PREVIOUS"], os.environ["VERSION"]))
+    else:
+        output(**plan(*request))

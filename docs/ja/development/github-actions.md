@@ -9,7 +9,7 @@ PR と main への push では CI が変更を検査する。リリース時は 
 | mode | 処理 |
 | --- | --- |
 | check | 前回の安定版と比較して候補版と理由を返す。公開用のテスト、ビルド、配布は実行しない |
-| weekly | 互換性のある依存更新だけなら、次の patch をテストして公開する。公開直前に main が進んでいれば見送る |
+| weekly | 互換性のある依存更新だけなら、次の patch をテストして公開する。タグ作成前に main が進んでいれば見送る |
 
 呼び出し元は実行 ID で終了状態を確認し、成功した試行の成果物を取得する。初回の成果物名は release-result-1 で、再実行時は末尾が試行番号になる。保存期間は 14 日間である。result.json は mode、sha、previous、version、decision、reason、url を含む。candidate は候補、published は公開完了を表す。manual の場合は変更をレビューし、skipped の場合は reason で見送りの理由を確認する。
 
@@ -25,16 +25,16 @@ flowchart TD
     event["main での実行または新規タグ"] --> release["release.yml"]
     release --> plan["公開の判定と採番"]
     plan -->|"check または公開対象なし"| result["result.json"]
-    plan -->|"check 以外で公開候補あり"| publish["release-publish.yml"]
-    publish --> tests
-    tests -->|"リリース時のみ、全検査成功後"| build["CLI とイメージのビルド"]
-    build --> ship["GitHub Release と GHCR への公開"]
+    plan -->|"check 以外で公開候補あり"| tests
+    tests -->|"リリース時のみ、全検査成功後"| tag["タグを作成または検証"]
+    tag --> publish["release-publish.yml"]
+    publish --> ship["GoReleaser で GHCR と GitHub Release に公開"]
     ship --> result
 ```
 
 ### CI とテスト
 
-[ci.yml](../../../.github/workflows/ci.yml) は pull_request と main への push で起動する。同じ ref に対する新しい実行が始まると古い CI を中止する。[test.yml](../../../.github/workflows/test.yml) は workflow_call で呼び出す。CI と Release publish が同じ検査を使う。
+[ci.yml](../../../.github/workflows/ci.yml) は pull_request と main への push で起動する。同じ ref に対する新しい実行が始まると古い CI を中止する。[test.yml](../../../.github/workflows/test.yml) は workflow_call で呼び出す。CI と Release が同じ検査を使う。
 
 | PR の必須チェック | 内容 |
 | --- | --- |
@@ -55,10 +55,10 @@ release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、bu
 
 [release.yml](../../../.github/workflows/release.yml) の plan ジョブは起動条件を検証し、タグ、GitHub Releases、PR と前回の安定版からの差分を調べる。[依存更新の判定](../../../.github/release/impact.py) では go.mod のモジュールとツールチェーン、配布用 Dockerfile の FROM で固定した digest を比較する。テスト専用の依存や間接依存の互換更新も候補になる。go.sum だけの変更は見送り、実装変更や互換性を確認できない更新は手動で判断する。
 
-[release-publish.yml](../../../.github/workflows/release-publish.yml) は公開候補があり mode が check 以外の場合に workflow_call で呼び出される。テスト後に GoReleaser でバイナリとアーカイブを作り、[イメージ作成処理](../../../.github/release/images.py) で OCI アーカイブを作る。読み取り権限でビルドした配布物を公開ジョブに渡す。
+公開候補があり mode が check 以外なら、Release は test.yml を呼び出す。テストの成功後に履歴を再確認し、テスト済みの SHA にタグを作成する。手動タグでは起動元のタグを確認する。どちらも [release-publish.yml](../../../.github/workflows/release-publish.yml) に確定したタグを渡し、GoReleaser でイメージと CLI アーカイブを公開する。
 
 ## トークンの権限と Action の固定
 
-公開ジョブは GITHUB_TOKEN の contents と packages への書き込み権限を使い、[タグ、添付ファイルとイメージの照合](../../../.github/release/publish.py) を行う。同じジョブで GitHub Release を公開し、最新の安定版であることと digest の一致を確認してから latest を更新する。
+テストは読み取り権限で実行する。タグの作成には GITHUB_TOKEN の contents への書き込み権限を使う。公開ジョブは contents と packages への書き込み権限で GHCR と GitHub Releases に配布する。最新の安定版だけに latest を付ける。
 
 外部 Action は完全なコミット SHA で固定し、行末のコメントに対応する版を記録する。更新時は配布元で SHA とリリースの対応を確認する。ローカルのワークフローは相対パスで呼び出し、呼び出し元と同じコミットの定義を使う。

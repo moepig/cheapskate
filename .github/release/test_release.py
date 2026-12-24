@@ -1,12 +1,10 @@
 """Exercise release decisions without GitHub credentials or writes."""
 
-import json
 import unittest
 from unittest.mock import patch
 
 import impact
 import plan
-import publish
 
 SHA = "a" * 40
 BASE = "b" * 40
@@ -50,27 +48,21 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(plan, "run", return_value=SHA), patch.object(plan, "pages", return_value=[pr]):
             self.assertFalse(plan.dependency_source(BASE, SHA, ["deps"]))
 
-    def test_check_cannot_publish(self):
-        with self.assertRaisesRegex(ValueError, "Invalid release request"):
-            publish.publish("check", "", SHA, VERSION, PREVIOUS)
+    def test_check_cannot_tag(self):
+        with self.assertRaisesRegex(ValueError, "Invalid publication request"):
+            plan.verify("check", "", SHA, PREVIOUS, VERSION)
 
-    @patch.object(publish, "target", return_value=(PREVIOUS, VERSION))
-    @patch.object(publish, "run", return_value=BASE)
-    @patch.object(publish, "output")
-    def test_weekly_skips_if_main_advanced(self, output, run, target):
-        publish.publish("weekly", "", SHA, VERSION, PREVIOUS)
-        self.assertEqual(output.call_args.kwargs["decision"], "skipped")
-        run.assert_called_once()
+    @patch.object(plan, "target", return_value=(PREVIOUS, VERSION))
+    def test_weekly_skips_if_main_advanced(self, target):
+        with patch.object(plan, "commit", return_value=BASE):
+            self.assertEqual(plan.verify("weekly", "", SHA, PREVIOUS, VERSION)["version"], "")
 
-    def test_reject_changed_tag_or_asset(self):
-        with patch.object(publish, "run", return_value=BASE):
-            with self.assertRaisesRegex(ValueError, "Tag target changed"):
-                publish.verify_tag(VERSION, SHA)
-        draft = {"isDraft": True, "targetCommitish": SHA, "body": "notes",
-                 "assets": [{"name": "file", "digest": "old"}]}
-        with patch.object(publish, "run", return_value=json.dumps(draft)):
-            with self.assertRaisesRegex(ValueError, "uploaded assets"):
-                publish.verify_draft(VERSION, SHA, "notes", {"file": "new"})
+    def test_latest_only_for_highest_stable_version(self):
+        for version, latest in [(VERSION, "true"), ("v1.2.2", "false"), ("v2.0.0-rc.1", "false")]:
+            with patch.object(plan, "target", return_value=(PREVIOUS, version)):
+                self.assertEqual(plan.verify("tag", version, SHA, PREVIOUS, version)["latest"], latest)
+                with self.assertRaisesRegex(ValueError, "history changed"):
+                    plan.verify("tag", version, SHA, "v1.0.0", version)
 
     def test_compatible_versions(self):
         self.assertTrue(impact.compatible("1.1.0", "1.2.0", False))

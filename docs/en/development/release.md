@@ -7,9 +7,9 @@ This guide covers version selection, distribution targets and dependency updates
 1. Open Release in Actions and select check on main. Review the diff since the previous stable release, the commit SHA and the decision.
 2. Choose weekly to apply the dependency update policy. To release a reviewed change with an explicit version bump, use a human account and choose patch, minor or major. Release rejects bot requests for those three modes.
 3. For a first release or an exact version, skip step 2 and push a new version tag on a tested commit in the history of main. A tag such as v1.2.0-rc.1 creates a prerelease.
-4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and compare both image digests with the release notes.
+4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and both image digests against digests.txt.
 
-The publish job attaches verified files to a draft and pushes versioned images before publishing the GitHub Release. Only the newest stable release advances latest. If publication stops after tag creation, verify the original commit, draft, attachments and image digests. Complete missing steps manually. Stop on any mismatch. If only latest failed, verify each recorded digest and update latest manually.
+GoReleaser pushes both images before creating the GitHub Release. Only the newest stable version advances latest. If publication stops, check both versioned images and latest even if there is no release yet. Match the tag SHA, build log, image digests, draft and existing attachments. Complete missing steps manually and stop on any mismatch.
 
 ## Release artifacts
 

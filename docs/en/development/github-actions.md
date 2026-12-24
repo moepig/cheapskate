@@ -9,7 +9,7 @@ An external scheduler with Actions write access to cheapskate can dispatch [rele
 | Mode | Behavior |
 | --- | --- |
 | check | Compare the commit with the previous stable release and report the proposed version and reason. Skip release tests, builds and publication. |
-| weekly | Test and publish a patch for compatible dependency-only updates. Skip publication if main advances during the build. |
+| weekly | Test and publish a patch for compatible dependency-only updates. Skip publication if main advances before tagging. |
 
 The caller tracks the run by ID. On success, download release-result-1 for the first attempt, replacing 1 with the attempt number on reruns. The artifact is retained for 14 days. Its result.json contains mode, sha, previous, version, decision, reason and url. A candidate is a preview. Only published confirms a release. A manual decision calls for review. For skipped, check reason.
 
@@ -25,16 +25,16 @@ flowchart TD
     event["Dispatch on main or new tag"] --> release["release.yml"]
     release --> plan["Plan the release"]
     plan -->|"preview or no candidate"| result["result.json"]
-    plan -->|"candidate outside check mode"| publish["release-publish.yml"]
-    publish --> tests
-    tests -->|"release runs only, after all tests pass"| build["Build CLI archives and images"]
-    build --> ship["Publish GitHub Release and GHCR images"]
+    plan -->|"candidate outside check mode"| tests
+    tests -->|"release runs only, after all tests pass"| tag["Create or verify the tag"]
+    tag --> publish["release-publish.yml"]
+    publish --> ship["GoReleaser publishes images and CLI archives"]
     ship --> result
 ```
 
 ### CI and tests
 
-[ci.yml](../../../.github/workflows/ci.yml) runs on pull_request and pushes to main. A new run on the same ref cancels the previous CI run. Both CI and Release publish call [test.yml](../../../.github/workflows/test.yml) via workflow_call.
+[ci.yml](../../../.github/workflows/ci.yml) runs on pull_request and pushes to main. A new run on the same ref cancels the previous CI run. Both CI and Release call [test.yml](../../../.github/workflows/test.yml) via workflow_call.
 
 | Required PR check | Coverage |
 | --- | --- |
@@ -55,10 +55,10 @@ The release-snapshot job belongs to ci.yml. It builds all targets and both image
 
 The plan job in [release.yml](../../../.github/workflows/release.yml) validates the request and inspects tags, GitHub Releases, PRs and the full diff since the highest stable release. The [comparison](../../../.github/release/impact.py) covers requirements and toolchain versions in go.mod and pinned FROM digests in the release Dockerfiles. Compatible updates to indirect and test dependencies also qualify. A change to go.sum alone is skipped. Source changes and incompatible updates require review.
 
-For candidates outside check mode, Release calls [release-publish.yml](../../../.github/workflows/release-publish.yml) via workflow_call. After tests pass, GoReleaser produces binaries and archives. The [image builder](../../../.github/release/images.py) creates OCI archives. These build steps use read-only repository access and transfer the verified distribution to the publish job.
+For a candidate outside check mode, Release calls test.yml. When the tests pass, Release rechecks the history and tags the tested SHA or verifies the pushed tag. Both paths pass the tag to [release-publish.yml](../../../.github/workflows/release-publish.yml). GoReleaser builds and publishes the images and CLI archives from that tag.
 
 ## Token permissions and action pins
 
-The publish job uses the repository's GITHUB_TOKEN with contents and packages write access. The [publisher](../../../.github/release/publish.py) checks the tag, attachments and images. The same job publishes the GitHub Release and moves latest only after verifying the newest stable version and its digests.
+Tests run with read access. Creating a tag requires contents write access. The publish job uses contents and packages write access to publish to GHCR and GitHub Releases. Only the newest stable version advances latest.
 
 External actions use full commit SHAs with version comments. Verify that the upstream release matches the SHA when updating a pin. Local workflows use relative paths and run from the same commit as their caller.

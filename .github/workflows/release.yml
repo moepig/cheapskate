@@ -68,40 +68,79 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B .github/release/plan.py
 
-  publish:
+  test:
     needs: plan
     if: needs.plan.outputs.mode != 'check' && needs.plan.outputs.decision == 'candidate'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  tag:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      latest: ${{ steps.verify.outputs.latest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - id: verify
+        run: python3 -B .github/release/plan.py --verify
+      - name: Tag the tested commit
+        if: steps.verify.outputs.version != '' && github.event_name == 'workflow_dispatch'
+        run: gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA"
+
+  publish:
+    needs: tag
+    if: needs.tag.outputs.version != ''
     permissions:
       contents: write
       packages: write
       pull-requests: read
     uses: ./.github/workflows/release-publish.yml
     with:
-      mode: ${{ needs.plan.outputs.mode }}
-      version: ${{ needs.plan.outputs.version }}
-      previous: ${{ needs.plan.outputs.previous }}
+      version: ${{ needs.tag.outputs.version }}
+      latest: ${{ needs.tag.outputs.latest == 'true' }}
 
   result:
-    needs: [plan, publish]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.publish.result != 'failure' }}
+    needs: [plan, tag, publish]
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Record decision
         env:
+          GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           VERSION: ${{ needs.plan.outputs.version }}
-          DECISION: ${{ needs.publish.outputs.decision || needs.plan.outputs.decision }}
-          REASON: ${{ needs.publish.outputs.reason || needs.plan.outputs.reason }}
-          URL: ${{ needs.publish.outputs.url }}
+          DECISION: ${{ needs.plan.outputs.decision }}
+          REASON: ${{ needs.plan.outputs.reason }}
+          PUBLISHED: ${{ needs.publish.result }}
+          TAGGED: ${{ needs.tag.outputs.version }}
         shell: bash
         run: |
-          [[ -n "$REASON" ]]
-          case "$DECISION" in
-            candidate) [[ "$MODE" == check && -n "$VERSION" ]] ;;
-            published) [[ "$MODE" != check && -n "$URL" && -n "$VERSION" ]] ;;
-            skipped|manual) ;;
-            *) exit 1 ;;
-          esac
+          export URL=""
+          if [[ "$PUBLISHED" == success ]]; then
+            [[ "$MODE" != check && "$DECISION" == candidate && "$TAGGED" == "$VERSION" ]]
+            URL=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,url --jq 'select(.isDraft == false) | .url')
+            [[ -n "$URL" ]]
+            DECISION=published
+            REASON="Published $VERSION"
+          elif [[ "$DECISION" == candidate && "$MODE" != check ]]; then
+            [[ "$MODE" == weekly && -z "$TAGGED" ]]
+            DECISION=skipped
+            REASON="main advanced during testing"
+          fi
           jq -n '{
             mode: env.MODE, sha: env.GITHUB_SHA, previous: env.PREVIOUS,
             version: env.VERSION, decision: env.DECISION, reason: env.REASON, url: env.URL
