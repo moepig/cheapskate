@@ -125,7 +125,8 @@ def plan(mode, tag, sha):
     base = "refs/tags/" + previous
     changed = run("git", "diff", "--no-renames", "--name-only", "-z", base, sha).split("\0")
     files = [p for p in changed if p and not (
-        p.startswith((".github/", "docs/")) or p in {"renovate.json", "README.md", "CHANGELOG.md"}
+        p.startswith((".github/", "docs/"))
+        or p in {"renovate.json", "README.md", "CHANGELOG.md", "Dockerfile", "compose.yaml"}
         or impact.test_file(p))]
     if not files:
         return result("skipped", "No dependency or source changes")

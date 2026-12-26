@@ -17,9 +17,25 @@ class ReleaseTests(unittest.TestCase):
     @patch.object(plan, "run")
     def test_check_and_weekly_agree(self, run, target):
         for mode in ("check", "weekly"):
-            for path, decision in [("docs/test.md", "skipped"), ("src/unknown", "manual")]:
-                run.return_value = path + "\0"
-                self.assertEqual(plan.plan(mode, "", SHA)["decision"], decision)
+            for path, decision in [
+                ("docs/test.md", "skipped"), ("Dockerfile", "skipped"), ("compose.yaml", "skipped"),
+                ("src/unknown", "manual"), ("deploy/Dockerfile", "manual"),
+            ]:
+                with self.subTest(mode=mode, path=path):
+                    run.return_value = path + "\0"
+                    self.assertEqual(plan.plan(mode, "", SHA)["decision"], decision)
+
+    @patch.object(plan, "target", return_value=(PREVIOUS, VERSION))
+    @patch.object(plan, "dependency_source", return_value=True)
+    @patch.object(impact, "compare", return_value=("candidate", "Compatible dependency update"))
+    def test_local_docker_files_with_release_dependencies(self, compare, source, target):
+        deps = ["go.mod", *impact.DOCKERFILES]
+        diff = "\0".join(["Dockerfile", "compose.yaml", *deps, ""])
+        with patch.object(plan, "run", return_value=diff):
+            for mode in ("check", "weekly"):
+                self.assertEqual(plan.plan(mode, "", SHA)["decision"], "candidate")
+                source.assert_called_with("refs/tags/" + PREVIOUS, SHA, deps)
+                compare.assert_called_with("refs/tags/" + PREVIOUS, SHA, deps)
 
     def test_dependency_only_update(self):
         def snapshot(version):

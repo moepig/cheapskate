@@ -55,6 +55,8 @@ The release-snapshot job belongs to ci.yml. It builds all targets and both image
 
 The plan job in [release.yml](../../../.github/workflows/release.yml) validates the request and inspects tags, GitHub Releases, PRs and the full diff since the highest stable release. The [comparison](../../../.github/release/impact.py) covers requirements and toolchain versions in go.mod and pinned FROM digests in the release Dockerfiles. Compatible updates to indirect and test dependencies also qualify. A change to go.sum alone is skipped. Source changes and incompatible updates require review.
 
+The planner ignores the root Dockerfile and compose.yaml used for local development. If only those files change, it skips publication. Otherwise, it evaluates the remaining changes.
+
 For a candidate outside check mode, Release calls test.yml. When the tests pass, Release rechecks the history and tags the tested SHA or verifies the pushed tag. Both paths pass the tag to [release-publish.yml](../../../.github/workflows/release-publish.yml). GoReleaser builds and publishes the images and CLI archives from that tag.
 
 ## Token permissions and action pins

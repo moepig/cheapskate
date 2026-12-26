@@ -55,6 +55,8 @@ release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、bu
 
 [release.yml](../../../.github/workflows/release.yml) の plan ジョブは起動条件を検証し、タグ、GitHub Releases、PR と前回の安定版からの差分を調べる。[依存更新の判定](../../../.github/release/impact.py) では go.mod のモジュールとツールチェーン、配布用 Dockerfile の FROM で固定した digest を比較する。テスト専用の依存や間接依存の互換更新も候補になる。go.sum だけの変更は見送り、実装変更や互換性を確認できない更新は手動で判断する。
 
+ローカルビルドとテストに使うルートの Dockerfile と compose.yaml は判定から除く。この 2 ファイルだけが変わった場合は公開を見送る。ほかの変更があれば、その差分で判定する。
+
 公開候補があり mode が check 以外なら、Release は test.yml を呼び出す。テストの成功後に履歴を再確認し、テスト済みの SHA にタグを作成する。手動タグでは起動元のタグを確認する。どちらも [release-publish.yml](../../../.github/workflows/release-publish.yml) に確定したタグを渡し、GoReleaser でイメージと CLI アーカイブを公開する。
 
 ## トークンの権限と Action の固定
