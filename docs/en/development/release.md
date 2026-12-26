@@ -7,9 +7,9 @@ This guide covers version selection, distribution targets and dependency updates
 1. Open Release in Actions and select check on main. Review the diff since the previous stable release, the commit SHA and the decision.
 2. Choose weekly to apply the dependency update policy. To release a reviewed change with an explicit version bump, use a human account and choose patch, minor or major. Release rejects bot requests for those three modes.
 3. For a first release or an exact version, skip step 2 and push a new version tag on a tested commit in the history of main. A tag such as v1.2.0-rc.1 creates a prerelease.
-4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and compare both image digests with the release notes.
+4. Match the source SHA in the GitHub Release to the tag. Verify the CLI archives against checksums.txt and both image digests against digests.txt.
 
-The publish job attaches verified files to a draft and pushes versioned images before publishing the GitHub Release. Only the newest stable release advances latest. After an interrupted run, inspect the tag, draft, attachments and images before retrying the original run. Preserve existing artifacts if any digest differs.
+GoReleaser pushes both images before creating the GitHub Release. Only the newest stable version advances latest. If publication stops, check both versioned images and latest even if there is no release yet. Match the tag SHA, build log, image digests, draft and existing attachments. Complete missing steps manually and stop on any mismatch.
 
 ## Release artifacts
 
@@ -49,4 +49,4 @@ Later releases push to the existing package, so the visibility is preserved.
 
 Eligible external Go modules can merge automatically for patches, and for minor updates starting at 1.0.0. Only patch updates qualify for the Go SDK. Review major updates, GitHub Actions and Docker image changes manually. Enable auto-merge in repository settings and require the CI checks against the latest main branch.
 
-For Lambda Web Adapter and base image updates, check both the root Dockerfile and the release Dockerfiles under build/. Merging a PR runs CI on main. The next Release run determines whether the distribution changed.
+For Lambda Web Adapter and base image updates, check both the root Dockerfile and the release Dockerfiles under build/. Merging a PR runs CI on main. The next Release run checks whether the updates qualify for a patch.

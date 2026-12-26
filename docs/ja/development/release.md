@@ -7,9 +7,9 @@
 1. Actions の Release で main と check を選び、前回の安定版からの差分、対象 SHA、判定理由を確認する。
 2. 依存更新の条件に従って公開する場合は weekly を選ぶ。人が採番方法を決めて公開する場合は個人アカウントで patch、minor、major のいずれかを選ぶ。Bot によるこれら 3 種類の指定は拒否される。
 3. 初版や版を直接指定する場合は、手順 2 の代わりに、main の履歴上のテスト済みコミットに新しいバージョンタグを付けて push する。v1.2.0-rc.1 のようなタグはプレリリースになる。
-4. GitHub Release 本文のソース SHA とタグを照合する。CLI アーカイブを checksums.txt と照合し、両イメージのダイジェストを Release 本文と比較する。
+4. GitHub Release 本文のソース SHA とタグを照合する。CLI アーカイブを checksums.txt と照合し、両イメージの digest を digests.txt と比較する。
 
-公開ジョブは検証済みのファイルを下書きに添付し、版付きイメージを登録してから GitHub Release を公開する。最新の安定版だけが latest の更新対象になる。途中で失敗した場合はタグ、下書き、添付ファイルとイメージを調べ、既存の内容を上書きせずに元の実行を再試行する。
+GoReleaser は GitHub Release の作成前に 2 つのイメージを登録する。最新の安定版だけに latest を付ける。公開が途中で止まった場合は、GitHub Release がなくても GHCR の版付きタグと latest を確認する。タグの SHA、実行ログ、両イメージの digest、下書きと添付ファイルを照合し、不足分だけを手動で復旧する。不一致があれば作業を止める。
 
 ## リリースの成果物
 
@@ -49,4 +49,4 @@ GHCR への push はワークフローの `GITHUB_TOKEN` (`packages: write`) で
 
 対象の外部 Go モジュールは patch と、現在の版が 1.0.0 以上の場合の minor が自動マージの対象になる。Go SDK の更新は patch に限る。major、GitHub Actions、Docker イメージの更新は手動でレビューする。リポジトリで自動マージを許可し、最新の main に対する必須チェックの成功をマージ条件にする。
 
-Lambda Web Adapter やベースイメージの更新では、ルートの Dockerfile と build/ 配下の配布用 Dockerfile の両方を確認する。PR をマージすると main の CI が動き、次の Release で配布への影響を判定する。
+Lambda Web Adapter やベースイメージの更新では、ルートの Dockerfile と build/ 配下の配布用 Dockerfile の両方を確認する。PR をマージすると main の CI が動き、次の Release で週次公開の条件を満たすかを判定する。

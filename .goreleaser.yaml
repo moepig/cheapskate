@@ -12,10 +12,6 @@ project_name: cheapskate
 # root Dockerfile keeps compiling from source for local builds and the image tests; the build flags
 # below mirror it.
 
-before:
-  hooks:
-    - go mod download
-
 builds:
   # Both Lambda binaries are named bootstrap, the path provided.al2023 executes. Each build gets
   # its own directory under dist/, so the shared name is not a collision.
@@ -62,16 +58,13 @@ archives:
         formats: [zip]
     files: [README.md]
 
-# One multi-arch tag per image, built and pushed by buildx in a single step. An empty tag is
-# ignored, which is how `latest` stops at the last stable release instead of following a
-# prerelease tag such as v1.0.0-rc.1.
 dockers_v2:
   - id: reconciler
     ids: [reconciler]
     images: ["ghcr.io/moepig/cheapskate-reconciler"]
     tags:
       - "{{ .Version }}"
-      - "{{ if not .Prerelease }}latest{{ end }}"
+      - '{{ if eq (index .Env "RELEASE_LATEST") "true" }}latest{{ end }}'
     dockerfile: build/Dockerfile.reconciler
     platforms: [linux/amd64, linux/arm64]
     labels:
@@ -88,7 +81,7 @@ dockers_v2:
     images: ["ghcr.io/moepig/cheapskate-webconsole"]
     tags:
       - "{{ .Version }}"
-      - "{{ if not .Prerelease }}latest{{ end }}"
+      - '{{ if eq (index .Env "RELEASE_LATEST") "true" }}latest{{ end }}'
     dockerfile: build/Dockerfile.webconsole
     platforms: [linux/amd64, linux/arm64]
     labels:
@@ -111,6 +104,10 @@ changelog:
 
 release:
   prerelease: auto
+  extra_files:
+    - glob: dist/digests.txt
+  make_latest: '{{ index .Env "RELEASE_LATEST" }}'
+  header: 'Source commit: {{ .FullCommit }}'
   footer: |
     ## Container images
 
