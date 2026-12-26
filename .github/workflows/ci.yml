@@ -29,7 +29,7 @@ jobs:
   release-snapshot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0 # goreleaser refuses to run on a shallow clone
       - id: scope
@@ -50,15 +50,22 @@ jobs:
             echo "Release path untouched; snapshot build skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
       - if: steps.scope.outputs.affected == 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
       - if: steps.scope.outputs.affected == 'true'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@v4.4.1
       # `--snapshot` rather than `--skip=publish`: dockers_v2 builds and pushes in one step, so
       # skipping publication would skip the image build too, which is the part worth testing.
       - if: steps.scope.outputs.affected == 'true'
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: "~> v2"
-          args: release --snapshot --clean
+        name: Build a GoReleaser snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version=v2.20.7
+          asset=goreleaser_Linux_x86_64.tar.gz
+          gh release download "$version" -R goreleaser/goreleaser -p "$asset" -D "$RUNNER_TEMP"
+          gh release verify-asset "$version" "$RUNNER_TEMP/$asset" -R goreleaser/goreleaser
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" goreleaser
+          "$RUNNER_TEMP/goreleaser" release --snapshot --clean

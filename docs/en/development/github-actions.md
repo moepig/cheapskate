@@ -61,4 +61,4 @@ For a candidate outside check mode, Release calls test.yml. When the tests pass,
 
 Tests run with read access. Creating a tag requires contents write access. The publish job uses contents and packages write access to publish to GHCR and GitHub Releases. Only the newest stable version advances latest.
 
-External actions use full commit SHAs with version comments. Verify that the upstream release matches the SHA when updating a pin. Local workflows use relative paths and run from the same commit as their caller.
+External actions use version tags. [actions.lock](../../../.github/workflows/actions.lock) pins the corresponding commits. After changing a tag, run `gh actions-lock` and `gh actions-lock --verify`, then commit the workflow and lockfile together. Local workflows use relative paths and run from the same commit as their caller.

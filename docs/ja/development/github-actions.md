@@ -61,4 +61,4 @@ release-snapshot は ci.yml のジョブである。PR が .goreleaser.yaml、bu
 
 テストは読み取り権限で実行する。タグの作成には GITHUB_TOKEN の contents への書き込み権限を使う。公開ジョブは contents と packages への書き込み権限で GHCR と GitHub Releases に配布する。最新の安定版だけに latest を付ける。
 
-外部 Action は完全なコミット SHA で固定し、行末のコメントに対応する版を記録する。更新時は配布元で SHA とリリースの対応を確認する。ローカルのワークフローは相対パスで呼び出し、呼び出し元と同じコミットの定義を使う。
+外部 Action はワークフローで版を指定し、[actions.lock](../../../.github/workflows/actions.lock) でコミットを固定する。版を変更したら gh actions-lock と gh actions-lock --verify を順に実行し、ワークフローとロックファイルを一緒にコミットする。ローカルのワークフローは相対パスで呼び出し、呼び出し元と同じコミットの定義を使う。
