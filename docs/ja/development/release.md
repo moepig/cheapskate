@@ -47,6 +47,6 @@ GHCR への push はワークフローの `GITHUB_TOKEN` (`packages: write`) で
 
 [Renovate の設定](../../../renovate.json) が依存更新 PR の条件を定める。通常の Go モジュールの patch と minor は公開から 3 日以上経過した日本時間の週末が対象である。AWS SDK for Go v2 のサービス別モジュールはまとめて更新する。脆弱性アラートに対応する更新にはこの待機期間を適用しない。
 
-対象の外部 Go モジュールは patch と、現在の版が 1.0.0 以上の場合の minor が自動マージの対象になる。Go SDK の更新は patch に限る。major、GitHub Actions、Docker イメージの更新は手動でレビューする。リポジトリで自動マージを許可し、最新の main に対する必須チェックの成功をマージ条件にする。
+対象の外部 Go モジュールは patch と、現在の版が 1.0.0 以上の場合の minor が自動マージの対象になる。Go SDK の更新は patch に限る。Docker イメージは patch と固定済みの digest の更新が対象になる。初回の digest 固定、Docker イメージの minor、すべての major、GitHub Actions の更新は手動でレビューする。リポジトリで自動マージを許可し、最新の main に対する必須チェックの成功をマージ条件にする。
 
 Lambda Web Adapter やベースイメージの更新では、ルートの Dockerfile と build/ 配下の配布用 Dockerfile の両方を確認する。PR をマージすると main の CI が動き、次の Release で週次公開の条件を満たすかを判定する。
