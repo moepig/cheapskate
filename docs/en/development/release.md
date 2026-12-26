@@ -47,6 +47,6 @@ Later releases push to the existing package, so the visibility is preserved.
 
 [Renovate](../../../renovate.json) controls dependency pull requests. Normal Go module patch and minor updates are eligible on weekends in Japan once they are at least three days old. AWS SDK for Go v2 service modules are grouped. Updates for vulnerability alerts skip the waiting period.
 
-Eligible external Go modules can merge automatically for patches, and for minor updates starting at 1.0.0. Only patch updates qualify for the Go SDK. Review major updates, GitHub Actions and Docker image changes manually. Enable auto-merge in repository settings and require the CI checks against the latest main branch.
+Eligible external Go modules can merge automatically for patches, and for minor updates starting at 1.0.0. Only patch updates qualify for the Go SDK. Docker images qualify for patch updates and changes to an existing digest. Review the first digest pin, Docker minor updates, all major updates and GitHub Actions changes manually. Enable auto-merge in repository settings and require the CI checks against the latest main branch.
 
 For Lambda Web Adapter and base image updates, check both the root Dockerfile and the release Dockerfiles under build/. Merging a PR runs CI on main. The next Release run checks whether the updates qualify for a patch.
