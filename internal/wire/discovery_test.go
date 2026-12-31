@@ -56,7 +56,7 @@ func TestDiscovererThroughAWSSDK(t *testing.T) {
 				requests = append(requests, request)
 			}
 			writeCluster := func(w http.ResponseWriter) {
-				fmt.Fprintf(w, `<DescribeDBClustersResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBClustersResult><DBClusters><DBCluster><DBClusterIdentifier>dev-aurora</DBClusterIdentifier><DBClusterArn>%s%s</DBClusterArn><DbClusterResourceId>%s</DbClusterResourceId><Engine>aurora-postgresql</Engine><TagList><Tag><Key>cheapskate:group</Key><Value>dev</Value></Tag></TagList></DBCluster></DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`, prefix, tc.arnRef, resourceID)
+				_, _ = fmt.Fprintf(w, `<DescribeDBClustersResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBClustersResult><DBClusters><DBCluster><DBClusterIdentifier>dev-aurora</DBClusterIdentifier><DBClusterArn>%s%s</DBClusterArn><DbClusterResourceId>%s</DbClusterResourceId><Engine>aurora-postgresql</Engine><TagList><Tag><Key>cheapskate:group</Key><Value>dev</Value></Tag></TagList></DBCluster></DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`, prefix, tc.arnRef, resourceID)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, http.MethodPost, r.Method)
@@ -72,7 +72,7 @@ func TestDiscovererThroughAWSSDK(t *testing.T) {
 					}
 					assert.Equal(t, model.GroupTagKey, input.TagFilters[0].Key)
 					w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-					fmt.Fprintf(w, `{"ResourceTagMappingList":[{"ResourceARN":%q,"Tags":[{"Key":"cheapskate:group","Value":"stale"}]},{"ResourceARN":%q,"Tags":[{"Key":"cheapskate:group","Value":"stale"}]}]}`, prefix+"dev-aurora", prefix+aliasRef)
+					_, _ = fmt.Fprintf(w, `{"ResourceTagMappingList":[{"ResourceARN":%q,"Tags":[{"Key":"cheapskate:group","Value":"stale"}]},{"ResourceARN":%q,"Tags":[{"Key":"cheapskate:group","Value":"stale"}]}]}`, prefix+"dev-aurora", prefix+aliasRef)
 					return
 				}
 				if !assert.NoError(t, r.ParseForm()) || !assert.Equal(t, "DescribeDBClusters", r.Form.Get("Action")) {
@@ -93,7 +93,7 @@ func TestDiscovererThroughAWSSDK(t *testing.T) {
 					}
 					assert.Contains(t, []string{aliasRef, prefix + aliasRef}, ref)
 					w.WriteHeader(http.StatusNotFound)
-					io.WriteString(w, `<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>Cluster not found</Message></Error><RequestId>not-found</RequestId></ErrorResponse>`)
+					_, _ = io.WriteString(w, `<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>Cluster not found</Message></Error><RequestId>not-found</RequestId></ErrorResponse>`)
 					return
 				}
 				assert.Equal(t, "db-cluster-resource-id", r.Form.Get("Filters.Filter.1.Name"))
@@ -102,11 +102,11 @@ func TestDiscovererThroughAWSSDK(t *testing.T) {
 				record("DescribeDBClusters:filter:" + marker)
 				if denied {
 					w.WriteHeader(http.StatusForbidden)
-					io.WriteString(w, `<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>Resource ID query denied</Message></Error><RequestId>denied</RequestId></ErrorResponse>`)
+					_, _ = io.WriteString(w, `<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>Resource ID query denied</Message></Error><RequestId>denied</RequestId></ErrorResponse>`)
 					return
 				}
 				if marker == "" {
-					io.WriteString(w, `<DescribeDBClustersResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBClustersResult><DBClusters/><Marker>next</Marker></DescribeDBClustersResult></DescribeDBClustersResponse>`)
+					_, _ = io.WriteString(w, `<DescribeDBClustersResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBClustersResult><DBClusters/><Marker>next</Marker></DescribeDBClustersResult></DescribeDBClustersResponse>`)
 					return
 				}
 				assert.Equal(t, "next", marker)

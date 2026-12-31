@@ -50,6 +50,7 @@ crosscompile:
 	GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/cheapskate-cli
 
 lint: fmt vet crosscompile
+	sh scripts/lint-go.sh
 
 image: image-reconciler image-webconsole
 

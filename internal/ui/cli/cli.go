@@ -73,17 +73,17 @@ func execute(args []string, stdout, stderr io.Writer, createService serviceFacto
 		return 0
 	}
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(stderr, Usage)
+		_, _ = fmt.Fprint(stderr, Usage)
 		return 0
 	}
 	var commandErr *commandError
 	if errors.As(err, &commandErr) {
 		if !commandErr.reported {
-			fmt.Fprintln(stderr, commandErr.err)
+			_, _ = fmt.Fprintln(stderr, commandErr.err)
 		}
 		return commandErr.code
 	}
-	fmt.Fprintln(stderr, err)
+	_, _ = fmt.Fprintln(stderr, err)
 	return 1
 }
 
@@ -241,10 +241,12 @@ func cmdList(ctx context.Context, service *groups.Service, args []string, stdout
 		}
 	} else {
 		for _, group := range result.Groups {
-			fmt.Fprintln(stdout, textGroup(group))
+			if _, err := fmt.Fprintln(stdout, textGroup(group)); err != nil {
+				return err
+			}
 		}
 		for _, configErr := range result.Errors {
-			fmt.Fprintf(stderr, "%s: %s\n", configErr.Group, configErr.Error)
+			_, _ = fmt.Fprintf(stderr, "%s: %s\n", configErr.Group, configErr.Error)
 		}
 	}
 	if len(result.Errors) > 0 {
@@ -287,7 +289,7 @@ func cmdShow(ctx context.Context, service *groups.Service, args []string, stdout
 					return writeErr
 				}
 			} else {
-				fmt.Fprintln(stderr, err)
+				_, _ = fmt.Fprintln(stderr, err)
 			}
 			return &commandError{err: err, code: 2, reported: true}
 		}
@@ -304,7 +306,9 @@ func cmdShow(ctx context.Context, service *groups.Service, args []string, stdout
 	if output == "json" {
 		return writeJSON(stdout, result)
 	}
-	fmt.Fprintln(stdout, textGroup(result.Group))
+	if _, err := fmt.Fprintln(stdout, textGroup(result.Group)); err != nil {
+		return err
+	}
 	for _, resource := range result.Resources {
 		state := "unknown"
 		if resource.Live != nil {
@@ -313,7 +317,9 @@ func cmdShow(ctx context.Context, service *groups.Service, args []string, stdout
 		if resource.LiveError != "" {
 			state = "error: " + resource.LiveError
 		}
-		fmt.Fprintf(stdout, "%s %s %s\n", resource.Type, resource.Ref, state)
+		if _, err := fmt.Fprintf(stdout, "%s %s %s\n", resource.Type, resource.Ref, state); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -432,7 +438,9 @@ func cmdRemove(ctx context.Context, service *groups.Service, args []string, stdo
 	if output == "json" {
 		return writeJSON(stdout, map[string]string{"command": "remove", "group": group})
 	}
-	fmt.Fprintf(stdout, "removed %s\n", group)
+	if _, err := fmt.Fprintf(stdout, "removed %s\n", group); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -465,7 +473,9 @@ func writeMutation(out io.Writer, output, command string, group model.GroupSpec)
 			Group   groupJSON `json:"group"`
 		}{Command: command, Group: jsonGroup(group)})
 	}
-	fmt.Fprintln(out, textGroup(jsonGroup(group)))
+	if _, err := fmt.Fprintln(out, textGroup(jsonGroup(group))); err != nil {
+		return err
+	}
 	return nil
 }
 

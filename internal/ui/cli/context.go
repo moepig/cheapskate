@@ -46,7 +46,7 @@ func loadCLIConfig(path string) (*cliConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read CLI config %q: %w", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 	var saved *cliConfig
@@ -79,8 +79,8 @@ func saveCLIConfig(path string, saved *cliConfig) (err error) {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	defer file.Close()
+	defer func() { _ = os.Remove(file.Name()) }()
+	defer func() { _ = file.Close() }()
 	if err := writeJSON(file, saved); err != nil {
 		return err
 	}
@@ -202,14 +202,18 @@ func cmdConfig(args []string, out io.Writer, output, path string, saved *cliConf
 		}
 		slices.Sort(names)
 		w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "CURRENT\tNAME\tTABLE\tPROFILE\tREGION\tTIMEZONE")
+		if _, err := fmt.Fprintln(w, "CURRENT\tNAME\tTABLE\tPROFILE\tREGION\tTIMEZONE"); err != nil {
+			return err
+		}
 		for _, name := range names {
 			selected := saved.Contexts[name]
 			current := ""
 			if name == saved.CurrentContext {
 				current = "*"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", current, name, selected.Table, selected.Profile, selected.Region, selected.Timezone)
+			if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", current, name, selected.Table, selected.Profile, selected.Region, selected.Timezone); err != nil {
+				return err
+			}
 		}
 		return w.Flush()
 	default:
