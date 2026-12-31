@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -149,4 +150,29 @@ func TestResolveDesiredAcrossDaylightSavingTransitions(t *testing.T) {
 func withOverride(group model.GroupSpec, override model.Override, expiresAt int64) model.GroupSpec {
 	group.Override, group.OverrideExpiresAt = override, expiresAt
 	return group
+}
+
+func FuzzDailySchedule(f *testing.F) {
+	for _, delta := range []int8{-1, 0, 1} {
+		f.Add(uint8(9), uint8(20), delta, int8(9))
+		f.Add(uint8(20), uint8(0), delta, int8(-8))
+	}
+	f.Fuzz(func(t *testing.T, a, b uint8, delta, zone int8) {
+		start, stop := int(a%24), int(b%24)
+		if start == stop {
+			return
+		}
+		loc := time.FixedZone("local", int(zone%15)*3600)
+		group := model.GroupSpec{Name: "dev", StartCron: fmt.Sprintf("0 %d * * *", start), StopCron: fmt.Sprintf("0 %d * * *", stop)}
+		for _, hour := range []int{start, stop} {
+			now := time.Date(2028, 3, 1, hour, 0, 0, 0, loc).Add(time.Duration(delta) * time.Second)
+			want := model.DesiredStopped
+			if (now.Hour()-start+24)%24 < (stop-start+24)%24 {
+				want = model.DesiredRunning
+			}
+			got, err := ResolveDesired(group, now.UTC(), loc)
+			require.NoError(t, err)
+			require.Equal(t, want, got, "local=%v", now)
+		}
+	})
 }
